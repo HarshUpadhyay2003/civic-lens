@@ -1,0 +1,51 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.ruff_cache/
+
+# Node.js & Next.js
+node_modules/
+.next/
+out/
+build/
+dist/
+.npm/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# System Files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+
+# AI Artifacts & Data
+ai/models/*.bin
+ai/models/*.pt
+ai/models/*.onnx
+ai/models/*.safetensors
+ai/datasets/raw/*
+ai/datasets/processed/*
+uploads/
+*.jpg
+*.jpeg
+*.png
+*.mp4
