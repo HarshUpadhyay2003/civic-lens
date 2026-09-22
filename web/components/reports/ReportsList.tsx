@@ -68,11 +68,11 @@ export function ReportsList({ reports }: ReportsListProps) {
                           {report.categoryLabel}
                         </span>
                         <span className="text-xs text-on-surface-variant truncate">
-                          {report.locationName}
+                          Location pending device GPS
                         </span>
                       </div>
                       <div className="px-2 py-0.5 rounded-full bg-surface-container-low text-on-surface-variant font-mono text-[10px] shrink-0 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-tertiary"></span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
                         <span>{report.status}</span>
                       </div>
                     </div>

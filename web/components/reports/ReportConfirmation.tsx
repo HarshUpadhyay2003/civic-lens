@@ -45,7 +45,7 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
                 {report.categoryLabel}
               </span>
               <span className="text-[11px] text-on-surface-variant truncate">
-                {report.locationName}
+                Location will be captured from device
               </span>
               <span className="font-mono text-[10px] text-primary font-medium mt-0.5">
                 ID: {report.id} · {report.capturedAt}

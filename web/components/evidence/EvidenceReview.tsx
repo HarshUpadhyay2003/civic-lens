@@ -31,7 +31,7 @@ export function EvidenceReview({
     <div className="flex flex-col min-h-screen bg-surface">
       <Header
         title="File Incident"
-        subtitle="CivicLens Citizen Audit"
+        subtitle="CivicLens Evidence Review"
         showBack
         onBack={onBack}
       />
@@ -47,11 +47,11 @@ export function EvidenceReview({
                 </span>
               </span>
               <span className="font-mono text-[11px] uppercase text-on-surface-variant tracking-wider">
-                Step 2 of 3 · Incident Verification
+                Step 2 of 3 · Category Selection
               </span>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-surface-container-highest text-primary font-mono text-[10px] font-semibold">
-              Live Audit
+              Evidence Captured
             </span>
           </div>
 
@@ -65,62 +65,26 @@ export function EvidenceReview({
               />
               <div className="absolute inset-0 bg-gradient-to-t from-on-surface/80 via-transparent to-transparent pointer-events-none"></div>
 
-              {/* REAL EVIDENCE Badge */}
+              {/* CAPTURED EVIDENCE Badge */}
               <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-on-surface/75 backdrop-blur-md text-surface-bright">
                 <span className="material-symbols-outlined text-[14px] text-primary-fixed">
                   photo_camera
                 </span>
                 <span className="font-mono text-[10px] tracking-wide">
-                  REAL CAPTURED EVIDENCE
+                  CAPTURED EVIDENCE
                 </span>
               </div>
 
-              {/* Geo & Timestamp Overlay */}
-              <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-on-surface/80 backdrop-blur-md text-surface-bright">
+              {/* Location Placeholder Overlay */}
+              <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 p-2.5 rounded-xl bg-on-surface/80 backdrop-blur-md text-surface-bright">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="material-symbols-outlined text-[15px] text-primary-fixed shrink-0">
                     location_on
                   </span>
                   <span className="font-mono text-[10px] truncate tracking-wide">
-                    Sector 12 (Live GPS in V0.2)
+                    Location will be captured from your device
                   </span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-[10px] text-surface-variant">
-                    Just captured
-                  </span>
-                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary-fixed animate-pulse"></span>
-                </div>
-              </div>
-            </div>
-
-            {/* Sensor Data Ribbon */}
-            <div className="p-2.5 bg-surface-container-low flex items-center justify-around text-center border-t border-surface-container">
-              <div className="flex flex-col items-center">
-                <span className="text-[9px] uppercase tracking-wider text-on-surface-variant font-semibold">
-                  Source Device
-                </span>
-                <span className="font-mono text-[11px] text-on-surface">
-                  Mobile Camera / PWA
-                </span>
-              </div>
-              <div className="h-6 w-px bg-surface-variant"></div>
-              <div className="flex flex-col items-center">
-                <span className="text-[9px] uppercase tracking-wider text-on-surface-variant font-semibold">
-                  Geo Tracking
-                </span>
-                <span className="font-mono text-[11px] text-on-surface">
-                  Pending V0.2
-                </span>
-              </div>
-              <div className="h-6 w-px bg-surface-variant"></div>
-              <div className="flex flex-col items-center">
-                <span className="text-[9px] uppercase tracking-wider text-on-surface-variant font-semibold">
-                  Evidence Status
-                </span>
-                <span className="font-mono text-[11px] text-secondary font-medium">
-                  Verified Capture
-                </span>
               </div>
             </div>
           </div>
@@ -136,10 +100,9 @@ export function EvidenceReview({
                   Evidence insight
                 </span>
               </div>
-              <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-mono text-[10px] font-semibold">
-                <span>V0.1</span>
-                <span className="text-[9px] uppercase">Demo Baseline</span>
-              </div>
+              <span className="font-mono text-[10px] text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-full">
+                AI analysis available in next stage
+              </span>
             </div>
 
             <div className="flex flex-col gap-1">
@@ -152,45 +115,8 @@ export function EvidenceReview({
                 </h2>
               </div>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Confirm or update the cleanliness category for this captured
-                evidence before submitting.
+                Select or confirm the appropriate category for this captured evidence before submitting.
               </p>
-            </div>
-
-            {/* Signal Checks */}
-            <div className="flex flex-col gap-2 pt-1">
-              <span className="text-[10px] uppercase tracking-wider text-on-surface-variant font-semibold">
-                Captured Evidence Checks
-              </span>
-              <div className="grid grid-cols-1 gap-2">
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-secondary text-[18px]">
-                      verified
-                    </span>
-                    <span className="text-xs text-on-surface">
-                      Photo availability
-                    </span>
-                  </div>
-                  <span className="font-mono text-[11px] font-medium text-secondary">
-                    Captured · Ready ✓
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-secondary text-[18px]">
-                      category
-                    </span>
-                    <span className="text-xs text-on-surface">
-                      Category assigned
-                    </span>
-                  </div>
-                  <span className="font-mono text-[11px] font-medium text-on-surface">
-                    {selectedOption.title}
-                  </span>
-                </div>
-              </div>
             </div>
 
             {/* Reassurance Banner */}
@@ -202,8 +128,7 @@ export function EvidenceReview({
                 <strong className="text-on-surface font-medium">
                   The citizen remains in control.
                 </strong>{" "}
-                You confirm the category before this report is submitted to the
-                cleanliness system.
+                Confirm the category before submitting your evidence.
               </p>
             </div>
 
@@ -238,7 +163,7 @@ export function EvidenceReview({
             </div>
           </div>
 
-          {/* Category Selector Drawer / Accordion */}
+          {/* Category Selector Accordion */}
           {showCatSelector && (
             <div className="flex flex-col gap-3 rounded-2xl p-4 bg-surface-container-lowest shadow-md border border-surface-container-high">
               <div className="flex items-center justify-between">
