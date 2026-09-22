@@ -1,26 +1,82 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --primary: #176b4d;
+    --primary-container: #176b4d;
+    --on-primary: #ffffff;
+    --on-primary-container: #9ae9c3;
+    --primary-fixed: #a4f3cc;
+    --secondary: #186c3d;
+    --secondary-container: #a1f2b6;
+    --on-secondary-container: #1f7041;
+    --tertiary: #695d3e;
+    --tertiary-container: #b9aa86;
+    --surface: #e7fff3;
+    --surface-bright: #e7fff3;
+    --surface-container-lowest: #ffffff;
+    --surface-container-low: #dafbec;
+    --surface-container: #d4f5e6;
+    --surface-container-high: #cff0e0;
+    --surface-container-highest: #c9eadb;
+    --surface-variant: #c9eadb;
+    --on-surface: #022017;
+    --on-surface-variant: #3f4943;
+    --inverse-surface: #18352b;
+    --inverse-on-surface: #d7f8e9;
+    --outline: #6f7a73;
+    --outline-variant: #bec9c1;
+  }
+
+  html,
+  body {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--surface);
+    color: var(--on-surface);
+  }
+
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  .pb-safe {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem);
+  }
+
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Custom Utilities for Stitch Tokens */
+.bg-surface { background-color: #e7fff3; }
+.bg-surface-container-lowest { background-color: #ffffff; }
+.bg-surface-container-low { background-color: #dafbec; }
+.bg-surface-container { background-color: #d4f5e6; }
+.bg-surface-container-high { background-color: #cff0e0; }
+.bg-surface-container-highest { background-color: #c9eadb; }
+.bg-surface-variant { background-color: #c9eadb; }
+.bg-primary { background-color: #176b4d; }
+.bg-primary-container { background-color: #176b4d; }
+.bg-primary-fixed { background-color: #a4f3cc; }
+.bg-secondary { background-color: #186c3d; }
+.bg-secondary-container { background-color: #a1f2b6; }
+.bg-inverse-surface { background-color: #18352b; }
+
+.text-primary { color: #005138; }
+.text-on-primary { color: #ffffff; }
+.text-on-primary-container { color: #9ae9c3; }
+.text-primary-fixed { color: #a4f3cc; }
+.text-secondary { color: #186c3d; }
+.text-on-secondary-container { color: #1f7041; }
+.text-on-surface { color: #022017; }
+.text-on-surface-variant { color: #3f4943; }
+.text-inverse-on-surface { color: #d7f8e9; }
+.text-tertiary { color: #695d3e; }
+
+/* Hide scrollbar for clean mobile UX */
+::-webkit-scrollbar {
+  display: none;
 }
