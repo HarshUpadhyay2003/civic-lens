@@ -3,18 +3,26 @@
 import React, { useState } from "react";
 import { Header } from "../navigation/Header";
 import { CATEGORY_OPTIONS } from "@/lib/constants";
-import { ReportCategory } from "@/types/report";
+import { EvidenceMetadata, ReportCategory } from "@/types/report";
+import { formatTimestamp, formatLocationStatus } from "@/lib/format-utils";
+import { formatCoordinates, openExternalMap } from "@/lib/map-utils";
 
 interface EvidenceReviewProps {
   image: string;
+  metadata: EvidenceMetadata;
   onSubmit: (category: ReportCategory, categoryLabel: string) => void;
   onBack: () => void;
+  onRetryLocation?: () => void;
+  isSubmitting?: boolean;
 }
 
 export function EvidenceReview({
   image,
+  metadata,
   onSubmit,
   onBack,
+  onRetryLocation,
+  isSubmitting = false,
 }: EvidenceReviewProps) {
   const [selectedCat, setSelectedCat] =
     useState<ReportCategory>("garbage-accumulation");
@@ -23,14 +31,21 @@ export function EvidenceReview({
   const selectedOption =
     CATEGORY_OPTIONS.find((c) => c.id === selectedCat) || CATEGORY_OPTIONS[0];
 
+  const { pillText, warningText } = formatLocationStatus(
+    metadata.locationStatus,
+    metadata.gpsAccuracyMeters
+  );
+
   const handleSubmit = () => {
     onSubmit(selectedCat, selectedOption.title);
   };
 
+  const hasLocation = metadata.latitude != null && metadata.longitude != null;
+
   return (
     <div className="flex flex-col min-h-screen bg-surface">
       <Header
-        title="File Incident"
+        title="Review Report"
         subtitle="CivicLens Evidence Review"
         showBack
         onBack={onBack}
@@ -75,37 +90,130 @@ export function EvidenceReview({
                 </span>
               </div>
 
-              {/* Location Placeholder Overlay */}
+              {/* Real Location Overlay Badge */}
               <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 p-2.5 rounded-xl bg-on-surface/80 backdrop-blur-md text-surface-bright">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="material-symbols-outlined text-[15px] text-primary-fixed shrink-0">
-                    location_on
+                    {metadata.locationStatus === "SUCCESS" || metadata.locationStatus === "LOW_ACCURACY"
+                      ? "location_on"
+                      : "location_off"}
                   </span>
                   <span className="font-mono text-[10px] truncate tracking-wide">
-                    Location will be captured from your device
+                    {pillText}
                   </span>
                 </div>
+                {metadata.gpsAccuracyMeters != null && (
+                  <span className="font-mono text-[10px] bg-primary-fixed/20 text-primary-fixed px-2 py-0.5 rounded-full shrink-0 font-semibold">
+                    ±{Math.round(metadata.gpsAccuracyMeters)}m
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Evidence Insight Card */}
+          {/* Location Retry Banner if Location Access Denied or Timed Out */}
+          {metadata.locationStatus === "PERMISSION_DENIED" && (
+            <div className="rounded-2xl p-4 bg-error-container text-on-error-container flex items-center justify-between gap-2 border border-error/30">
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold">Location access needed</span>
+                <span className="text-[11px] opacity-90 leading-tight">
+                  Location access is needed to attach evidence to the correct place.
+                </span>
+              </div>
+              {onRetryLocation && (
+                <button
+                  onClick={onRetryLocation}
+                  className="px-3 py-1.5 rounded-xl bg-error text-on-error text-xs font-semibold shrink-0 shadow-sm"
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Low Accuracy Warning Banner */}
+          {warningText && (
+            <div className="rounded-2xl p-3 px-4 bg-surface-container-high text-on-surface flex items-center justify-between gap-2 border border-outline-variant/40">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="material-symbols-outlined text-warning text-[18px] shrink-0">
+                  warning
+                </span>
+                <span className="text-xs truncate">{warningText}</span>
+              </div>
+              {onRetryLocation && (
+                <button
+                  onClick={onRetryLocation}
+                  className="px-2.5 py-1 rounded-lg bg-surface-container text-on-surface text-[11px] font-semibold shrink-0 border border-outline-variant/40"
+                >
+                  Refresh GPS
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Real Metadata Evidence Insight Card */}
           <div className="rounded-2xl p-5 bg-surface-container-lowest shadow-md flex flex-col gap-4 border border-surface-container-high">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-primary">
                 <span className="material-symbols-outlined text-[20px]">
-                  auto_awesome
+                  verified
                 </span>
                 <span className="text-base text-primary font-bold tracking-tight">
-                  Evidence insight
+                  Evidence metadata
                 </span>
               </div>
               <span className="font-mono text-[10px] text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-full">
-                AI analysis available in next stage
+                Real Device Telemetry
               </span>
             </div>
 
-            <div className="flex flex-col gap-1">
+            {/* Real Metadata Details Grid */}
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-surface-container-low border border-surface-container">
+              <div className="flex flex-col min-w-0">
+                <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
+                  Captured
+                </span>
+                <span className="text-xs text-on-surface font-semibold mt-0.5 truncate">
+                  {formatTimestamp(metadata.capturedAt)}
+                </span>
+              </div>
+
+              <div className="flex flex-col min-w-0">
+                <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
+                  Accuracy
+                </span>
+                <span className="text-xs text-on-surface font-semibold mt-0.5 truncate">
+                  {metadata.gpsAccuracyMeters != null
+                    ? `±${Math.round(metadata.gpsAccuracyMeters)}m (${metadata.locationSource})`
+                    : pillText}
+                </span>
+              </div>
+
+              <div className="col-span-2 flex flex-col min-w-0 pt-1 border-t border-surface-container/60">
+                <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
+                  Coordinates
+                </span>
+                <div className="flex items-center justify-between gap-2 mt-0.5">
+                  <span className="font-mono text-xs text-on-surface font-semibold truncate">
+                    {formatCoordinates(metadata.latitude, metadata.longitude)}
+                  </span>
+                  {hasLocation && (
+                    <button
+                      type="button"
+                      onClick={() => openExternalMap(metadata.latitude, metadata.longitude)}
+                      className="px-2 py-1 rounded-lg bg-surface-container text-primary text-[11px] font-semibold hover:bg-surface-container-high transition-colors shrink-0 flex items-center gap-1"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">
+                        open_in_new
+                      </span>
+                      <span>View location</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1 pt-1">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-secondary text-[22px]">
                   {selectedOption.icon}
@@ -115,7 +223,7 @@ export function EvidenceReview({
                 </h2>
               </div>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Select or confirm the appropriate category for this captured evidence before submitting.
+                Confirm or change the category for this captured evidence before submitting.
               </p>
             </div>
 
@@ -151,13 +259,25 @@ export function EvidenceReview({
 
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={handleSubmit}
-                  className="h-11 px-3 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99]"
+                  className="h-11 px-3 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span className="material-symbols-outlined text-[18px]">
-                    check_circle
-                  </span>
-                  <span>Yes, looks right</span>
+                  {isSubmitting ? (
+                    <>
+                      <span className="material-symbols-outlined text-[18px] animate-spin">
+                        sync
+                      </span>
+                      <span>Submitting…</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="material-symbols-outlined text-[18px]">
+                        check_circle
+                      </span>
+                      <span>Yes, looks right</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>

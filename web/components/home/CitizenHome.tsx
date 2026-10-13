@@ -6,11 +6,21 @@ import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { Report } from "@/types/report";
 
+export type HomeStatus = "loading" | "success" | "empty" | "error";
+
 interface CitizenHomeProps {
   reports: Report[];
+  status?: HomeStatus;
+  errorMessage?: string | null;
+  onRetry?: () => void;
 }
 
-export function CitizenHome({ reports }: CitizenHomeProps) {
+export function CitizenHome({
+  reports,
+  status = "success",
+  errorMessage,
+  onRetry,
+}: CitizenHomeProps) {
   return (
     <div className="flex flex-col min-h-screen bg-surface">
       <Header title="CivicLens" subtitle="Cleanliness Intelligence" />
@@ -30,10 +40,35 @@ export function CitizenHome({ reports }: CitizenHomeProps) {
                   Neighborhood Cleanliness Intelligence
                 </span>
                 <span className="font-mono text-[11px] text-on-surface-variant flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                  {reports.length > 0
-                    ? `${reports.length} active report${reports.length > 1 ? "s" : ""}`
-                    : "No active incidents reported yet"}
+                  {status === "loading" ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping"></span>
+                      <span>Checking active reports…</span>
+                    </>
+                  ) : status === "error" ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-error"></span>
+                      <span className="text-error font-medium">Unable to load reports</span>
+                      {onRetry && (
+                        <button
+                          onClick={onRetry}
+                          className="text-[10px] text-primary underline font-semibold ml-1 hover:opacity-80"
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </>
+                  ) : reports.length > 0 ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                      <span>{`${reports.length} active report${reports.length > 1 ? "s" : ""}`}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-outline"></span>
+                      <span>No active reports submitted yet</span>
+                    </>
+                  )}
                 </span>
               </div>
             </div>
@@ -92,113 +127,85 @@ export function CitizenHome({ reports }: CitizenHomeProps) {
             </div>
           </Link>
 
-          {/* Community Reassurance Banner */}
-          <div className="w-full bg-surface-container-low rounded-xl p-3.5 flex items-start gap-3 shadow-sm border border-surface-container">
-            <span className="material-symbols-outlined text-secondary shrink-0 text-[20px] mt-0.5">
+          {/* Community Reassurance Note */}
+          <div className="w-full bg-surface-container-low rounded-xl p-3 flex items-center gap-2.5 border border-surface-container/70">
+            <span className="material-symbols-outlined text-secondary shrink-0 text-[18px]">
               merge_type
             </span>
-            <div className="flex flex-col">
-              <span className="text-xs text-on-surface font-semibold">
-                One physical problem = One incident
-              </span>
-              <span className="text-[12px] text-on-surface-variant leading-tight mt-0.5">
-                Multiple citizen reports group into a single verified incident
-                so sanitation teams act on consolidated evidence.
-              </span>
-            </div>
+            <p className="text-[11px] text-on-surface-variant leading-tight">
+              Multiple reports can support one physical incident.
+            </p>
           </div>
 
-          {/* Nearby Incidents Header */}
-          <div className="flex items-center justify-between pt-2">
-            <div className="flex items-center gap-2">
-              <span className="text-base text-on-surface font-semibold tracking-tight">
-                Nearby Incidents
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface font-mono text-[11px] font-semibold">
-                {reports.length}
-              </span>
-            </div>
-            <Link
-              href="/map"
-              className="text-xs text-primary font-medium hover:underline flex items-center gap-0.5"
-            >
-              View Map{" "}
-              <span className="material-symbols-outlined text-[16px]">
-                chevron_right
-              </span>
-            </Link>
-          </div>
-
-          {/* Incident List or Clean Empty State */}
-          {reports.length === 0 ? (
-            <div className="w-full bg-surface-container-lowest rounded-2xl p-6 text-center flex flex-col items-center gap-2 border border-surface-container-high shadow-sm">
-              <span className="material-symbols-outlined text-outline text-[32px] mb-1">
-                location_off
-              </span>
-              <span className="text-sm font-semibold text-on-surface">
-                No nearby incidents reported yet
-              </span>
-              <p className="text-xs text-on-surface-variant max-w-xs leading-relaxed">
-                Be the first to capture and submit evidence of waste or cleanliness issues in your area.
-              </p>
-              <Link
-                href="/report"
-                className="mt-2 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors inline-flex items-center gap-1.5 shadow-sm"
-              >
-                <span className="material-symbols-outlined text-[16px]">
-                  photo_camera
+          {/* Error Notice Card if fetching failed */}
+          {status === "error" && (
+            <div className="w-full bg-error-container text-on-error-container rounded-xl p-3 flex items-center justify-between gap-2 text-xs border border-error/20">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="material-symbols-outlined text-error text-[18px] shrink-0">
+                  error
                 </span>
-                <span>Report an issue</span>
+                <span className="truncate text-[11px]">
+                  {errorMessage || "Unable to load reports. Please try again."}
+                </span>
+              </div>
+              {onRetry && (
+                <button
+                  onClick={onRetry}
+                  className="px-2.5 py-1 rounded-lg bg-error text-on-error font-semibold text-[10px] shrink-0 shadow-sm hover:opacity-90"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Compact Action-Centric Activity Summary */}
+          <div className="w-full bg-surface-container-lowest rounded-2xl p-4 shadow-sm border border-surface-container-high flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-on-surface">
+                Nearby activity
+              </span>
+              {status === "loading" ? (
+                <span className="font-mono text-xs font-semibold text-on-surface-variant px-2.5 py-0.5 rounded-full bg-surface-container flex items-center gap-1 animate-pulse">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping"></span>
+                  Checking…
+                </span>
+              ) : status === "error" ? (
+                <span className="font-mono text-xs font-semibold text-error px-2.5 py-0.5 rounded-full bg-error-container">
+                  Load error
+                </span>
+              ) : reports.length === 0 ? (
+                <span className="font-mono text-xs font-semibold text-on-surface-variant px-2.5 py-0.5 rounded-full bg-surface-container">
+                  No reports yet
+                </span>
+              ) : (
+                <span className="font-mono text-xs font-semibold text-primary px-2.5 py-0.5 rounded-full bg-surface-container">
+                  {`${reports.length} report${reports.length === 1 ? "" : "s"} nearby`}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-surface-container">
+              <Link
+                href="/reports"
+                className="h-10 px-3 rounded-xl bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  assignment
+                </span>
+                <span>View Reports</span>
+              </Link>
+              <Link
+                href="/map"
+                className="h-10 px-3 rounded-xl bg-surface-container text-primary text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  map
+                </span>
+                <span>View Map</span>
               </Link>
             </div>
-          ) : (
-            reports.map((report) => (
-              <div
-                key={report.id}
-                className="w-full bg-surface-container-lowest rounded-2xl shadow-sm overflow-hidden flex flex-col border border-surface-container-high"
-              >
-                {/* Evidence Photo */}
-                <div className="relative w-full h-44 bg-surface-variant overflow-hidden">
-                  <img
-                    src={report.image}
-                    alt={report.categoryLabel}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-
-                {/* Details */}
-                <div className="p-4 flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-col min-w-0">
-                      <h2 className="text-base text-on-surface font-semibold truncate">
-                        {report.categoryLabel}
-                      </h2>
-                      <span className="text-xs text-on-surface-variant">
-                        Location will be captured from device
-                      </span>
-                    </div>
-                    <div className="px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-mono text-[11px] shrink-0 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                      <span>{report.status}</span>
-                    </div>
-                  </div>
-
-                  {/* Footer action buttons */}
-                  <div className="flex items-center gap-2 pt-1 border-t border-surface-container">
-                    <Link
-                      href="/report"
-                      className="flex-1 py-2 px-3 rounded-xl bg-surface-container text-on-surface text-xs font-medium hover:bg-surface-container-high transition-colors flex items-center justify-center gap-1.5"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">
-                        add_a_photo
-                      </span>
-                      <span>Add Evidence</span>
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
+          </div>
         </div>
       </main>
 

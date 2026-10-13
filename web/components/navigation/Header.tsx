@@ -1,21 +1,35 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 interface HeaderProps {
   title?: string;
   subtitle?: string;
   showBack?: boolean;
   onBack?: () => void;
+  fallbackHref?: string;
 }
 
 export function Header({
   title = "CivicLens",
-  subtitle = "Sector 12 live",
+  subtitle = "Cleanliness Intelligence",
   showBack = false,
   onBack,
+  fallbackHref = "/",
 }: HeaderProps) {
+  const router = useRouter();
+
+  const handleBackClick = () => {
+    if (onBack) {
+      onBack();
+    } else if (typeof window !== "undefined" && window.history.state && window.history.state.idx > 0) {
+      router.back();
+    } else {
+      router.push(fallbackHref);
+    }
+  };
+
   return (
     <header className="fixed top-0 w-full z-50 pt-safe bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(24,53,43,0.04)]">
       <div className="h-16 px-4 flex items-center justify-between gap-2 max-w-md mx-auto">
@@ -23,7 +37,7 @@ export function Header({
           {showBack && (
             <button
               aria-label="Go back"
-              onClick={onBack}
+              onClick={handleBackClick}
               className="w-10 h-10 flex items-center justify-center rounded-full text-on-surface hover:bg-surface-variant/40 transition-colors shrink-0 -ml-2"
             >
               <span className="material-symbols-outlined text-[24px]">

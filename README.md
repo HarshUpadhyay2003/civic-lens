@@ -43,6 +43,16 @@ pip install -r requirements/dev.txt
 uvicorn app.main:app --reload
 ```
 
+### Mobile Field Testing (HTTPS Tunnel)
+To test high-accuracy GPS and camera capture on a physical phone over cellular networks:
+```powershell
+cd web
+npm run dev:host
+# In a second terminal window:
+npm run tunnel
+```
+See [`docs/development/field-testing-tunnel.md`](./docs/development/field-testing-tunnel.md) for full developer field testing instructions.
+
 ## Engineering Guidelines
 
 This repository follows **Ponytail** principles for minimal, necessary code without over-engineering or premature infrastructure. See [`AGENTS.md`](./AGENTS.md) for full guidelines.
