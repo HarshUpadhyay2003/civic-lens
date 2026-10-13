@@ -48,6 +48,13 @@
   .pt-safe {
     padding-top: env(safe-area-inset-top, 0px);
   }
+
+  .map-viewport {
+    top: 4rem;
+    bottom: 4.5rem;
+    top: calc(4rem + env(safe-area-inset-top, 0px));
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* Custom Utilities for Stitch Tokens */

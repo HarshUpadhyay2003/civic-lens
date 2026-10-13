@@ -59,6 +59,7 @@ export interface Report {
   // Temporary Latency Diagnostic Instrumentation
   diagnosticTiming?: LatencyDiagnostic;
   imageOptimization?: ImageOptimizationDiagnostics;
+  evidenceMetadata?: EvidenceMetadata;
 }
 
 export interface ImageOptimizationDiagnostics {

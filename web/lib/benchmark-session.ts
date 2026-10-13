@@ -1,5 +1,4 @@
-// STAGE 4 BENCHMARK — TEMPORARY BENCHMARK SESSION INSTRUMENTATION
-import { ImageOptimizationDiagnostics, LatencyDiagnostic, ServerStageTiming } from "@/types/report";
+import { LatencyDiagnostic } from "@/types/report";
 
 export type NetworkMode = "WIFI_HTTP" | "NGROK_HTTPS" | "UNKNOWN";
 

@@ -71,6 +71,15 @@ async function runDbTests() {
   }
   console.log("✔ getReportByIdFromDb returned correct report.");
 
+  // 6. Clean up test report to maintain clean database
+  const cleanupClient = await pool.connect();
+  try {
+    await cleanupClient.query("DELETE FROM reports WHERE id = $1;", [testReport.id]);
+    console.log("✔ Test report cleaned up from PostgreSQL.");
+  } finally {
+    cleanupClient.release();
+  }
+
   await pool.end();
   console.log("ALL V0.3 POSTGRESQL / POSTGIS TESTS PASSED SUCCESSFULLY!");
 }

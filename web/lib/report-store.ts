@@ -1,5 +1,5 @@
 import { INITIAL_REPORTS } from "./constants";
-import { Report } from "@/types/report";
+import { Report, ImageOptimizationDiagnostics } from "@/types/report";
 import { saveImageToIDB, getImageFromIDB } from "./image-store";
 import { getActiveNetworkMode, recordBenchmarkEntry, BenchmarkReportEntry } from "./benchmark-session";
 import { ReportSubmissionError } from "./errors";
@@ -13,7 +13,7 @@ function getApiUrl(path: string): string {
   if (typeof window !== "undefined") {
     return path; // relative request in browser
   }
-  return `http://localhost:3000${path}`;
+  return process.env.API_BASE_URL || `http://127.0.0.1:3000${path}`;
 }
 
 /**
@@ -95,6 +95,7 @@ export async function getStoredReportsWithImages(): Promise<Report[]> {
                       Accept: "application/json",
                       "ngrok-skip-browser-warning": "69420",
                     },
+                    cache: "no-store",
                   });
                   if (singleRes.ok) {
                     const singleReport: Report = await singleRes.json();
@@ -112,12 +113,12 @@ export async function getStoredReportsWithImages(): Promise<Report[]> {
           })
         );
 
-        // Cache metadata in localStorage for offline fallback
-        if (typeof window !== "undefined" && resolved.length > 0) {
+        // Always synchronize metadata in localStorage with authoritative DB response (including empty array)
+        if (typeof window !== "undefined") {
           try {
             const metadataOnly = resolved.map((r) => ({
               ...r,
-              image: r.image.startsWith("data:") ? `idb:${r.id}` : r.image,
+              image: r.image && r.image.startsWith("data:") ? `idb:${r.id}` : (r.image || ""),
             }));
             localStorage.setItem(STORAGE_KEY, JSON.stringify(metadataOnly));
           } catch {
@@ -128,6 +129,14 @@ export async function getStoredReportsWithImages(): Promise<Report[]> {
         return resolved;
       }
     } catch (e) {
+      if (typeof window === "undefined") {
+        try {
+          const { getAllReportsFromDb } = await import("./db/reports");
+          return await getAllReportsFromDb();
+        } catch {
+          // Fall through to local cache
+        }
+      }
       console.warn("Failed to fetch reports from PostgreSQL API, falling back to local storage cache:", e);
     }
 
@@ -285,7 +294,7 @@ export async function saveStoredReport(newReport: Report): Promise<Report> {
     totalCaptureToUiSec,
 
     serverTiming: serverDiag.serverTiming,
-    imageOptimization: (newReport as any).imageOptimization || (newReport as any).evidenceMetadata?.imageOptimization,
+    imageOptimization: newReport.imageOptimization || newReport.evidenceMetadata?.imageOptimization,
   };
 
   // Attach diagnostic data to in-memory report object
@@ -324,7 +333,8 @@ export async function saveStoredReport(newReport: Report): Promise<Report> {
 
   // Record into STAGE 4 BENCHMARK Session Aggregator
   if (typeof window !== "undefined") {
-    const imgOpt = (newReport as any).imageOptimization || (newReport as any).evidenceMetadata?.imageOptimization || {};
+    const imgOpt: Partial<ImageOptimizationDiagnostics> =
+      newReport.imageOptimization || newReport.evidenceMetadata?.imageOptimization || {};
     const serverTiming = serverDiag.serverTiming || {};
     const netMode = getActiveNetworkMode();
     const estTransportMs = Math.max(0, totalRoundTripMs - serverProcessingMs);
@@ -398,6 +408,23 @@ export async function getReportByIdWithImage(id: string): Promise<Report | null>
       cache: "no-store",
     });
 
+    if (res.status === 404) {
+      // The server authoritatively confirmed this report does not exist.
+      // Purge it from local cache if present, and do not resurrect it.
+      if (typeof window !== "undefined") {
+        try {
+          const current = getStoredReports();
+          const filtered = current.filter((r) => r.id !== id);
+          if (filtered.length !== current.length) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+          }
+        } catch {
+          // Ignore cache write error
+        }
+      }
+      return null;
+    }
+
     if (res.ok) {
       const report: Report = await res.json();
 
@@ -418,7 +445,7 @@ export async function getReportByIdWithImage(id: string): Promise<Report | null>
     console.warn(`Failed to fetch report ${id} from API, checking local storage cache:`, e);
   }
 
-  // Fallback to local storage cache
+  // Fallback to local storage cache ONLY when network request failed completely (offline)
   const reports = getStoredReports();
   const report = reports.find((r) => r.id === id);
   if (!report) return null;
@@ -436,4 +463,17 @@ export async function getReportByIdWithImage(id: string): Promise<Report | null>
 
 export async function getReportById(id: string): Promise<Report | null> {
   return getReportByIdWithImage(id);
+}
+
+/**
+ * Explicitly clears the client-side report metadata cache in localStorage.
+ */
+export function clearLocalReportCache(): void {
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+  }
 }

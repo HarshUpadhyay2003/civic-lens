@@ -73,11 +73,17 @@ export function EvidenceReview({
           {/* Real Captured Evidence Image Card */}
           <div className="relative w-full rounded-2xl overflow-hidden shadow-md bg-surface-container-lowest border border-surface-container-high">
             <div className="relative aspect-[4/3] w-full overflow-hidden">
-              <img
-                src={image}
-                alt="Actual captured field evidence"
-                className="w-full h-full object-cover object-center"
-              />
+              {image && (image.startsWith("data:") || image.startsWith("http")) ? (
+                <img
+                  src={image}
+                  alt="Actual captured field evidence"
+                  className="w-full h-full object-cover object-center"
+                />
+              ) : (
+                <div className="w-full h-full bg-surface-variant flex items-center justify-center text-on-surface-variant">
+                  <span className="material-symbols-outlined text-[40px]">image</span>
+                </div>
+              )}
               <div className="absolute inset-0 bg-gradient-to-t from-on-surface/80 via-transparent to-transparent pointer-events-none"></div>
 
               {/* CAPTURED EVIDENCE Badge */}

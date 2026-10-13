@@ -116,11 +116,17 @@ export function ReportsList({
                     href={`/reports/${report.id}`}
                     className="w-full bg-surface-container-lowest rounded-2xl p-3.5 shadow-sm border border-surface-container-high flex gap-3.5 items-center hover:bg-surface-container-low transition-colors cursor-pointer group active:scale-[0.99]"
                   >
-                    <img
-                      src={report.image}
-                      alt={report.categoryLabel}
-                      className="w-16 h-16 rounded-xl object-cover shrink-0 bg-surface-variant"
-                    />
+                    {report.image && (report.image.startsWith("data:") || report.image.startsWith("http")) ? (
+                      <img
+                        src={report.image}
+                        alt={report.categoryLabel}
+                        className="w-16 h-16 rounded-xl object-cover shrink-0 bg-surface-variant"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-xl bg-surface-container-low flex items-center justify-center shrink-0 text-on-surface-variant border border-surface-container">
+                        <span className="material-symbols-outlined text-[24px]">image</span>
+                      </div>
+                    )}
 
                     <div className="flex flex-col min-w-0 flex-1 justify-between h-16">
                       <div className="flex items-start justify-between gap-1">

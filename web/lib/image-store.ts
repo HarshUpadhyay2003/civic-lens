@@ -94,3 +94,22 @@ export async function deleteImageFromIDB(id: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Clear all images from IndexedDB.
+ */
+export async function clearAllImagesFromIDB(): Promise<boolean> {
+  try {
+    const db = await openDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.clear();
+
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    });
+  } catch {
+    return false;
+  }
+}

@@ -7,7 +7,6 @@ import {
 import {
   BenchmarkReportEntry,
   recordBenchmarkEntry,
-  getBenchmarkEntries,
   clearBenchmarkSession,
   generateBenchmarkSessionSummary,
 } from "../lib/benchmark-session";
@@ -20,6 +19,25 @@ async function runStage7AuditVerification() {
 
   let passedTests = 0;
   let totalTests = 0;
+
+  const AUDIT_TEST_IDS = [
+    "REP-AUDIT-NEARBY-A",
+    "REP-AUDIT-NEARBY-B",
+    "REP-AUDIT-IDEMPOTENT-01",
+    "REP-AUDIT-MISSING-IMG",
+    "REP-AUDIT-IDB-REF",
+  ];
+
+  async function cleanupAuditReports() {
+    const client = await pool.connect();
+    try {
+      await client.query("DELETE FROM reports WHERE id = ANY($1);", [AUDIT_TEST_IDS]);
+    } finally {
+      client.release();
+    }
+  }
+
+  await cleanupAuditReports();
 
   function assert(condition: boolean, testName: string, failureDetail?: string) {
     totalTests++;
@@ -398,6 +416,7 @@ async function runStage7AuditVerification() {
   console.log(`ALL STAGE 7 AUTOMATED VERIFICATION CHECKS PASSED: ${passedTests}/${totalTests}`);
   console.log("================================================================================");
 
+  await cleanupAuditReports();
   await pool.end();
 }
 

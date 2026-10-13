@@ -2,15 +2,30 @@ import { NextResponse } from "next/server";
 import { getAllReportsFromDb, createOrUpdateReportInDb } from "@/lib/db/reports";
 import { Report } from "@/types/report";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export async function GET() {
   try {
     const reports = await getAllReportsFromDb();
-    return NextResponse.json(reports, { status: 200 });
+    return NextResponse.json(reports, {
+      status: 200,
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+        Pragma: "no-cache",
+        Expires: "0",
+      },
+    });
   } catch (error) {
     console.error("GET /api/reports database error:", error);
     return NextResponse.json(
       { error: "Failed to fetch reports from server database" },
-      { status: 500 }
+      {
+        status: 500,
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+        },
+      }
     );
   }
 }
@@ -103,9 +118,9 @@ export async function POST(request: Request) {
       dbInsertMs: Math.round((tDbEnd - tDbStart) * 100) / 100,
     };
 
-    // Remove internal _dbTiming before returning clean Report object
-    const savedReport: Report = { ...savedReportWithTiming };
-    delete (savedReport as any)._dbTiming;
+    // Cleanly separate internal _dbTiming before returning Report object
+    const { _dbTiming, ...savedReport } = savedReportWithTiming as Report & { _dbTiming?: unknown };
+    void _dbTiming;
 
     // 9. Response Payload Construction Stage
     const responseStartedTimestamp = new Date().toISOString();

@@ -43,7 +43,7 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
           {/* Full Evidence Image Container */}
           <div className="relative w-full rounded-2xl overflow-hidden shadow-md bg-surface-container-lowest border border-surface-container-high">
             <div className="relative w-full min-h-[220px] max-h-[360px] aspect-[4/3] bg-surface-variant overflow-hidden flex items-center justify-center">
-              {report.image && !report.image.startsWith("idb:") ? (
+              {report.image && (report.image.startsWith("data:") || report.image.startsWith("http")) ? (
                 <img
                   src={report.image}
                   alt={report.categoryLabel || "Report Evidence"}

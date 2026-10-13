@@ -46,11 +46,17 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
           {/* Report Summary Card */}
           <div className="w-full bg-surface-container-low rounded-2xl p-4 flex flex-col gap-3 text-left border border-surface-container">
             <div className="flex items-center gap-3">
-              <img
-                src={report.image}
-                alt={report.categoryLabel}
-                className="w-14 h-14 rounded-xl object-cover shrink-0 bg-surface-variant"
-              />
+              {report.image && (report.image.startsWith("data:") || report.image.startsWith("http")) ? (
+                <img
+                  src={report.image}
+                  alt={report.categoryLabel}
+                  className="w-14 h-14 rounded-xl object-cover shrink-0 bg-surface-variant"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-xl bg-surface-container flex items-center justify-center shrink-0 text-on-surface-variant border border-surface-container-high">
+                  <span className="material-symbols-outlined text-[20px]">image</span>
+                </div>
+              )}
               <div className="flex flex-col min-w-0">
                 <span className="text-xs font-semibold text-on-surface truncate">
                   {report.categoryLabel}

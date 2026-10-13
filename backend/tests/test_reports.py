@@ -5,9 +5,28 @@ from app.core.db import get_connection, init_db
 
 client = TestClient(app)
 
+TEST_REPORT_IDS = [
+    "REP-TEST-9901",
+    "REP-TEST-IDEMPOTENT",
+    "REP-NEARBY-01",
+    "REP-NEARBY-02",
+    "REP-META-PRESERVE",
+    "REP-IMAGE-FALLBACK",
+]
+
+def cleanup_test_reports():
+    """Purge test fixture rows to maintain zero database pollution in development."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM reports WHERE id = ANY(%s);", (TEST_REPORT_IDS,))
+            conn.commit()
+
 @pytest.fixture(autouse=True)
-def setup_db():
+def setup_and_teardown_db():
     init_db()
+    cleanup_test_reports()
+    yield
+    cleanup_test_reports()
 
 def test_db_connection_and_postgis_extension():
     """Verify direct connection to PostgreSQL and PostGIS extension presence."""
