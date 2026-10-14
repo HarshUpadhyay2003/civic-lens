@@ -113,6 +113,7 @@ declare global {
         setPosition(latlng: LatLng | LatLngLiteral): void;
         setTitle(title: string): void;
         setIcon(icon: string | Icon | Symbol): void;
+        setZIndex?(zIndex: number): void;
         addListener(eventName: string, handler: (...args: unknown[]) => void): MapsEventListener;
       }
 
@@ -135,7 +136,10 @@ declare global {
           content: Node | null;
           zIndex: number | null;
           element: HTMLElement;
+          gmpClickable?: boolean;
           addListener(eventName: string, handler: (...args: unknown[]) => void): MapsEventListener;
+          addEventListener(type: string, listener: (event?: any) => void, options?: boolean | AddEventListenerOptions): void;
+          removeEventListener(type: string, listener: (event?: any) => void, options?: boolean | EventListenerOptions): void;
         }
 
         interface PinElementOptions {

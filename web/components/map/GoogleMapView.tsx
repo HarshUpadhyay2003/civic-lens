@@ -16,6 +16,24 @@ import {
 
 export type MapFilterType = "all" | "mapped";
 
+interface MarkerEntry {
+  marker: google.maps.marker.AdvancedMarkerElement | google.maps.Marker;
+  setSelected: (selected: boolean) => void;
+  cleanup: () => void;
+}
+
+function getSvgPin(isSelected: boolean): string {
+  const pinColor = isSelected ? "#006c4c" : "#1b352b";
+  const scale = isSelected ? 34 : 28;
+  const height = scale + 10;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scale}" height="${height}" viewBox="0 0 36 46">
+    <path fill="${pinColor}" stroke="#ffffff" stroke-width="2.5" d="M18 0C8.06 0 0 8.06 0 18c0 13.5 18 28 18 28s18-14.5 18-28c0-9.94-8.06-18-18-18z"/>
+    <circle cx="18" cy="18" r="7" fill="#ffffff"/>
+    <circle cx="18" cy="18" r="4" fill="${pinColor}"/>
+  </svg>`;
+}
+
 interface GoogleMapViewProps {
   reports: Report[];
   isLoading?: boolean;
@@ -42,7 +60,9 @@ export function GoogleMapView({
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<google.maps.Map | null>(null);
-  const markersRef = useRef<Map<string, google.maps.marker.AdvancedMarkerElement | google.maps.Marker>>(new Map());
+  const markersRef = useRef<Map<string, MarkerEntry>>(new Map());
+  const markerJustClickedRef = useRef<boolean>(false);
+  const markerClickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Filter reports with mathematically valid coordinates (-90 to 90, -180 to 180)
   const validReports = useMemo(() => {
@@ -112,16 +132,8 @@ export function GoogleMapView({
     if (!map || typeof window === "undefined" || !window.google?.maps) return;
 
     // Clean up existing markers and clear event listeners
-    markersRef.current.forEach((marker) => {
-      if (window.google?.maps?.event) {
-        google.maps.event.clearInstanceListeners(marker);
-      }
-      if ("map" in marker) {
-        marker.map = null;
-      }
-      if ("setMap" in marker && typeof marker.setMap === "function") {
-        marker.setMap(null);
-      }
+    markersRef.current.forEach(({ cleanup }) => {
+      cleanup();
     });
     markersRef.current.clear();
 
@@ -135,29 +147,18 @@ export function GoogleMapView({
     const bounds = new google.maps.LatLngBounds();
 
     displayedPlottableReports.forEach((rep) => {
-      const isSelected = selectedReport?.id === rep.id;
+      const isSelected = selectedReportId === rep.id;
       const lat = rep.latitude!;
       const lng = rep.longitude!;
 
-      // Crisp SVG pin using CivicLens nature green palette
-      const pinColor = isSelected ? "#006c4c" : "#1b352b";
-      const scale = isSelected ? 34 : 28;
-      const height = scale + 10;
-
-      const svgPin = `<svg xmlns="http://www.w3.org/2000/svg" width="${scale}" height="${height}" viewBox="0 0 36 46">
-        <path fill="${pinColor}" stroke="#ffffff" stroke-width="2.5" d="M18 0C8.06 0 0 8.06 0 18c0 13.5 18 28 18 28s18-14.5 18-28c0-9.94-8.06-18-18-18z"/>
-        <circle cx="18" cy="18" r="7" fill="#ffffff"/>
-        <circle cx="18" cy="18" r="4" fill="${pinColor}"/>
-      </svg>`;
-
-      // Use modern AdvancedMarkerElement (avoids google.maps.Marker deprecation)
+      // Use modern AdvancedMarkerElement with addEventListener('gmp-click')
       if (window.google?.maps?.marker?.AdvancedMarkerElement) {
         const pinContainer = document.createElement("div");
         pinContainer.style.cursor = "pointer";
         pinContainer.style.display = "flex";
         pinContainer.style.alignItems = "center";
         pinContainer.style.justifyContent = "center";
-        pinContainer.innerHTML = svgPin;
+        pinContainer.innerHTML = getSvgPin(isSelected);
 
         const advancedMarker = new google.maps.marker.AdvancedMarkerElement({
           map,
@@ -165,33 +166,97 @@ export function GoogleMapView({
           title: `${rep.categoryLabel} (#${rep.id})`,
           content: pinContainer,
           zIndex: isSelected ? 100 : 10,
+          gmpClickable: true,
         });
 
-        advancedMarker.addListener("click", () => {
+        const handleMarkerClick = (e?: unknown) => {
+          if (e && typeof (e as { stopPropagation?: unknown }).stopPropagation === "function") {
+            (e as { stopPropagation: () => void }).stopPropagation();
+          }
+          markerJustClickedRef.current = true;
+          if (markerClickTimeoutRef.current) {
+            clearTimeout(markerClickTimeoutRef.current);
+          }
+          markerClickTimeoutRef.current = setTimeout(() => {
+            markerJustClickedRef.current = false;
+          }, 400);
+
           setSelectedReportId(rep.id);
           map.panTo({ lat, lng });
-        });
+        };
 
-        markersRef.current.set(rep.id, advancedMarker);
+        advancedMarker.addEventListener("gmp-click", handleMarkerClick);
+        pinContainer.addEventListener("click", handleMarkerClick);
+
+        const setSelected = (selected: boolean) => {
+          pinContainer.innerHTML = getSvgPin(selected);
+          advancedMarker.zIndex = selected ? 100 : 10;
+        };
+
+        const cleanup = () => {
+          advancedMarker.removeEventListener("gmp-click", handleMarkerClick);
+          pinContainer.removeEventListener("click", handleMarkerClick);
+          if (window.google?.maps?.event) {
+            google.maps.event.clearInstanceListeners(advancedMarker);
+          }
+          advancedMarker.map = null;
+        };
+
+        markersRef.current.set(rep.id, { marker: advancedMarker, setSelected, cleanup });
       } else {
+        const scale = isSelected ? 34 : 28;
+        const height = scale + 10;
         const legacyMarker = new google.maps.Marker({
           position: { lat, lng },
           map,
           title: `${rep.categoryLabel} (#${rep.id})`,
           zIndex: isSelected ? 100 : 10,
           icon: {
-            url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svgPin)}`,
+            url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(getSvgPin(isSelected))}`,
             scaledSize: new google.maps.Size(scale, height),
             anchor: new google.maps.Point(scale / 2, height),
           },
         });
 
-        legacyMarker.addListener("click", () => {
+        const handleLegacyClick = () => {
+          markerJustClickedRef.current = true;
+          if (markerClickTimeoutRef.current) {
+            clearTimeout(markerClickTimeoutRef.current);
+          }
+          markerClickTimeoutRef.current = setTimeout(() => {
+            markerJustClickedRef.current = false;
+          }, 400);
+
           setSelectedReportId(rep.id);
           map.panTo({ lat, lng });
-        });
+        };
 
-        markersRef.current.set(rep.id, legacyMarker);
+        const legacyListener = legacyMarker.addListener("click", handleLegacyClick);
+
+        const setSelected = (selected: boolean) => {
+          const currentScale = selected ? 34 : 28;
+          const currentHeight = currentScale + 10;
+          if (typeof (legacyMarker as any).setZIndex === "function") {
+            (legacyMarker as any).setZIndex(selected ? 100 : 10);
+          }
+          legacyMarker.setIcon({
+            url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(getSvgPin(selected))}`,
+            scaledSize: new google.maps.Size(currentScale, currentHeight),
+            anchor: new google.maps.Point(currentScale / 2, currentHeight),
+          });
+        };
+
+        const cleanup = () => {
+          if (legacyListener && typeof legacyListener.remove === "function") {
+            legacyListener.remove();
+          }
+          if (window.google?.maps?.event) {
+            google.maps.event.clearInstanceListeners(legacyMarker);
+          }
+          legacyMarker.setMap(null);
+        };
+
+        markersRef.current.set(rep.id, { marker: legacyMarker, setSelected, cleanup });
       }
 
       bounds.extend({ lat, lng });
@@ -211,7 +276,14 @@ export function GoogleMapView({
         left: 40,
       });
     }
-  }, [displayedPlottableReports, selectedReport?.id]);
+  }, [displayedPlottableReports]);
+
+  // Update marker visual styles and zIndex when selectedReportId changes without recreating markers or resetting bounds
+  useEffect(() => {
+    markersRef.current.forEach((entry, id) => {
+      entry.setSelected(id === selectedReportId);
+    });
+  }, [selectedReportId]);
 
   // Initialize Google Maps instance when SDK is READY
   useEffect(() => {
@@ -230,22 +302,11 @@ export function GoogleMapView({
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: false,
-        styles: [
-          {
-            featureType: "poi",
-            elementType: "labels",
-            stylers: [{ visibility: "off" }],
-          },
-          {
-            featureType: "transit",
-            elementType: "labels.icon",
-            stylers: [{ visibility: "off" }],
-          },
-        ],
       });
 
-      // Deselect report when tapping the map canvas
+      // Deselect report when tapping the map canvas (ignored if a marker was clicked)
       mapInstanceRef.current.addListener("click", () => {
+        if (markerJustClickedRef.current) return;
         setSelectedReportId(null);
       });
     }
@@ -257,16 +318,11 @@ export function GoogleMapView({
   useEffect(() => {
     const markers = markersRef.current;
     return () => {
-      markers.forEach((marker) => {
-        if (window.google?.maps?.event) {
-          google.maps.event.clearInstanceListeners(marker);
-        }
-        if ("map" in marker) {
-          marker.map = null;
-        }
-        if ("setMap" in marker && typeof marker.setMap === "function") {
-          marker.setMap(null);
-        }
+      if (markerClickTimeoutRef.current) {
+        clearTimeout(markerClickTimeoutRef.current);
+      }
+      markers.forEach(({ cleanup }) => {
+        cleanup();
       });
       markers.clear();
       if (mapInstanceRef.current && window.google?.maps?.event) {
