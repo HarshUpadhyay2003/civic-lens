@@ -4,16 +4,25 @@ import React, { useState, useEffect, useCallback } from "react";
 import { ReportsList, PageStatus } from "@/components/reports/ReportsList";
 import { getStoredReportsWithImages } from "@/lib/report-store";
 import { Report } from "@/types/report";
+import { useGeolocation } from "@/hooks/useGeolocation";
 
 export default function ReportsPage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [status, setStatus] = useState<PageStatus>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState<number>(0);
 
-  const loadReports = useCallback(() => {
-    let isMounted = true;
+  // Optional background geolocation for distance sorting and radius filters
+  const geo = useGeolocation();
+
+  const handleRetry = useCallback(() => {
     setStatus("loading");
     setErrorMessage(null);
+    setRetryKey((prev) => prev + 1);
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
 
     getStoredReportsWithImages()
       .then((data) => {
@@ -24,6 +33,7 @@ export default function ReportsPage() {
         } else {
           setStatus("success");
         }
+        setErrorMessage(null);
       })
       .catch((err) => {
         if (!isMounted) return;
@@ -37,19 +47,15 @@ export default function ReportsPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
-
-  useEffect(() => {
-    const cleanup = loadReports();
-    return cleanup;
-  }, [loadReports]);
+  }, [retryKey]);
 
   return (
     <ReportsList
       reports={reports}
       status={status}
       errorMessage={errorMessage}
-      onRetry={loadReports}
+      onRetry={handleRetry}
+      userCoords={geo.latitude != null && geo.longitude != null ? { latitude: geo.latitude, longitude: geo.longitude } : null}
     />
   );
 }

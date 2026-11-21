@@ -138,8 +138,8 @@ declare global {
           element: HTMLElement;
           gmpClickable?: boolean;
           addListener(eventName: string, handler: (...args: unknown[]) => void): MapsEventListener;
-          addEventListener(type: string, listener: (event?: any) => void, options?: boolean | AddEventListenerOptions): void;
-          removeEventListener(type: string, listener: (event?: any) => void, options?: boolean | EventListenerOptions): void;
+          addEventListener(type: string, listener: (event?: Event) => void, options?: boolean | AddEventListenerOptions): void;
+          removeEventListener(type: string, listener: (event?: Event) => void, options?: boolean | EventListenerOptions): void;
         }
 
         interface PinElementOptions {

@@ -3,6 +3,7 @@ import { Report, ImageOptimizationDiagnostics } from "@/types/report";
 import { saveImageToIDB, getImageFromIDB } from "./image-store";
 import { getActiveNetworkMode, recordBenchmarkEntry, BenchmarkReportEntry } from "./benchmark-session";
 import { ReportSubmissionError } from "./errors";
+import { recordTestReportId } from "./gps-test-store";
 
 const STORAGE_KEY = "civiclens_reports_v0";
 
@@ -323,12 +324,18 @@ export async function saveStoredReport(newReport: Report): Promise<Report> {
   console.log(` - Server -> Client Est. Transit:      ${serverToClientSec}s`);
   console.log(` - Total HTTP Fetch Round-Trip:        ${totalRoundTripSec}s`);
 
+  const isTestData = newReport.isTestData ?? (resData?.isTestData as boolean | undefined) ?? false;
+  if (isTestData && newReport.id) {
+    recordTestReportId(newReport.id);
+  }
+
   const savedSingleReport: Report = {
     ...newReport,
     ...(typeof resData === "object" ? resData : {}),
     // Preserve local image string for immediate local UI confirmation rendering
     image: newReport.image,
     diagnosticTiming,
+    isTestData,
   };
 
   // Record into STAGE 4 BENCHMARK Session Aggregator

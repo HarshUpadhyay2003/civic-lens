@@ -1,7 +1,7 @@
 {
   "name": "CivicLens Clean",
   "short_name": "CivicLens",
-  "description": "AI-powered cleanliness incident intelligence and resolution verification platform",
+  "description": "Civic cleanliness reporting and neighborhood incident intelligence platform",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
@@ -9,16 +9,28 @@
   "theme_color": "#176b4d",
   "icons": [
     {
-      "src": "/file.svg",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/file.svg",
+      "src": "/icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [

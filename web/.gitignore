@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+.local-test-data/
+
 
 # next.js
 /.next/

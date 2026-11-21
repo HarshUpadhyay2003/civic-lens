@@ -18,6 +18,20 @@ export interface CategoryOption {
   icon: string;
 }
 
+export interface CanonicalLocationSnapshot {
+  latitude: number | null;
+  longitude: number | null;
+  gpsAccuracyMeters: number | null;
+  positionTimestamp: string | null;
+  locationStatus: GeolocationStatus;
+  locationSource: 'device_geolocation' | 'exif' | 'manual_pin';
+  acquisitionStartTime?: string | null;
+  acquisitionEndTime?: string | null;
+  acquisitionDurationMs?: number | null;
+  isExplicitlyRefreshed?: boolean;
+  refreshedAt?: string | null;
+}
+
 export interface EvidenceMetadata {
   capturedAt: string;
   submittedAt?: string;
@@ -28,6 +42,20 @@ export interface EvidenceMetadata {
   locationSource: 'device_geolocation' | 'exif' | 'manual_pin';
   locationStatus: GeolocationStatus;
   imageOptimization?: ImageOptimizationDiagnostics;
+  acquisitionStartTime?: string | null;
+  acquisitionEndTime?: string | null;
+  acquisitionDurationMs?: number | null;
+  isTestData?: boolean;
+  physicalPointLabel?: string | null;
+  plannedOffsetMeters?: number | null;
+  movementCondition?: 'STATIONARY' | 'WALKING' | null;
+  testBatchId?: string | null;
+  physicalTargetId?: string | null;
+  captureSequence?: number | null;
+  approxMovementSteps?: number | null;
+  movementDistanceEstimateMeters?: number | null;
+  locationSnapshot?: CanonicalLocationSnapshot | null;
+  isExplicitlyRefreshed?: boolean;
 }
 
 export interface Report {
@@ -46,6 +74,9 @@ export interface Report {
   userConfirmed: boolean;
   status: ReportStatus;
   groupedCount?: number;
+  isTestData?: boolean;
+  locationSnapshot?: CanonicalLocationSnapshot | null;
+  isExplicitlyRefreshed?: boolean;
 
   // Spatial & Administrative Context Extensions (for future milestones)
   administrativeAreaId?: string;

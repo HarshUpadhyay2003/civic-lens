@@ -12,6 +12,8 @@ __pycache__/
 *.pyd
 .pytest_cache/
 .ruff_cache/
+.local-test-data/
+
 
 # Node.js & Next.js
 node_modules/
@@ -48,4 +50,5 @@ uploads/
 *.jpg
 *.jpeg
 *.png
+!web/public/icons/*.png
 *.mp4

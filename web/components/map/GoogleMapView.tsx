@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { Report } from "@/types/report";
-import { formatTimestamp } from "@/lib/format-utils";
+import { formatTimestamp, formatApproximateCoordinates } from "@/lib/format-utils";
 import { formatCoordinates, openExternalMap } from "@/lib/map-utils";
 import {
   loadGoogleMapsScript,
@@ -13,6 +13,15 @@ import {
   isValidCoordinate,
   GoogleMapsLoadStatus,
 } from "@/lib/google-maps-loader";
+import { isTestReport } from "@/lib/gps-test-store";
+import { getStatusConfig, STATUS_CONFIG, StandardReportStatus } from "@/lib/status-utils";
+import {
+  CommunityFilterState,
+  getSavedCommunityFilters,
+  saveCommunityFilters,
+  applyCommunityFilters,
+} from "@/lib/filter-utils";
+import { FilterDrawer } from "../reports/FilterDrawer";
 
 export type MapFilterType = "all" | "mapped";
 
@@ -22,13 +31,16 @@ interface MarkerEntry {
   cleanup: () => void;
 }
 
-function getSvgPin(isSelected: boolean): string {
-  const pinColor = isSelected ? "#006c4c" : "#1b352b";
+function getSvgPin(status?: string | null, isSelected: boolean = false): string {
+  const statusCfg = getStatusConfig(status);
+  const pinColor = statusCfg.hexColor;
   const scale = isSelected ? 34 : 28;
   const height = scale + 10;
+  const strokeColor = isSelected ? "#ffffff" : "#f1f5f9";
+  const strokeWidth = isSelected ? "3.5" : "2";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${scale}" height="${height}" viewBox="0 0 36 46">
-    <path fill="${pinColor}" stroke="#ffffff" stroke-width="2.5" d="M18 0C8.06 0 0 8.06 0 18c0 13.5 18 28 18 28s18-14.5 18-28c0-9.94-8.06-18-18-18z"/>
+    <path fill="${pinColor}" stroke="${strokeColor}" stroke-width="${strokeWidth}" d="M18 0C8.06 0 0 8.06 0 18c0 13.5 18 28 18 28s18-14.5 18-28c0-9.94-8.06-18-18-18z"/>
     <circle cx="18" cy="18" r="7" fill="#ffffff"/>
     <circle cx="18" cy="18" r="4" fill="${pinColor}"/>
   </svg>`;
@@ -39,6 +51,7 @@ interface GoogleMapViewProps {
   isLoading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  userCoords?: { latitude: number | null; longitude: number | null } | null;
 }
 
 export function GoogleMapView({
@@ -46,10 +59,19 @@ export function GoogleMapView({
   isLoading = false,
   error = null,
   onRetry,
+  userCoords,
 }: GoogleMapViewProps) {
   const [loadStatus, setLoadStatus] = useState<GoogleMapsLoadStatus | "LOADING">("LOADING");
-  const [activeFilter, setActiveFilter] = useState<MapFilterType>("all");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+
+  // Community filter drawer & shared filters
+  const [filters, setFilters] = useState<CommunityFilterState>(getSavedCommunityFilters);
+  const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
+
+  const handleApplyFilters = (newFilters: CommunityFilterState) => {
+    setFilters(newFilters);
+    saveCommunityFilters(newFilters);
+  };
 
   // Geolocation control state
   const [isLocating, setIsLocating] = useState<boolean>(false);
@@ -64,27 +86,32 @@ export function GoogleMapView({
   const markerJustClickedRef = useRef<boolean>(false);
   const markerClickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Apply agreed community filters to reports
+  const { filteredReports: communityFiltered, activeFilterCount } = useMemo(() => {
+    return applyCommunityFilters(reports, filters, userCoords);
+  }, [reports, filters, userCoords]);
+
   // Filter reports with mathematically valid coordinates (-90 to 90, -180 to 180)
   const validReports = useMemo(() => {
-    return reports.filter(
+    return communityFiltered.filter(
       (r) =>
         isValidCoordinate(r.latitude, r.longitude) &&
         r.latitude !== null &&
         r.longitude !== null
     );
-  }, [reports]);
+  }, [communityFiltered]);
 
   // Reports without plottable coordinates
   const unmappedReports = useMemo(() => {
-    return reports.filter(
+    return communityFiltered.filter(
       (r) =>
         !isValidCoordinate(r.latitude, r.longitude) ||
         r.latitude === null ||
         r.longitude === null
     );
-  }, [reports]);
+  }, [communityFiltered]);
 
-  // Plottable reports according to active filter
+  // Plottable reports
   const displayedPlottableReports = useMemo(() => {
     return validReports;
   }, [validReports]);
@@ -158,7 +185,7 @@ export function GoogleMapView({
         pinContainer.style.display = "flex";
         pinContainer.style.alignItems = "center";
         pinContainer.style.justifyContent = "center";
-        pinContainer.innerHTML = getSvgPin(isSelected);
+        pinContainer.innerHTML = getSvgPin(rep.status, isSelected);
 
         const advancedMarker = new google.maps.marker.AdvancedMarkerElement({
           map,
@@ -189,7 +216,7 @@ export function GoogleMapView({
         pinContainer.addEventListener("click", handleMarkerClick);
 
         const setSelected = (selected: boolean) => {
-          pinContainer.innerHTML = getSvgPin(selected);
+          pinContainer.innerHTML = getSvgPin(rep.status, selected);
           advancedMarker.zIndex = selected ? 100 : 10;
         };
 
@@ -212,7 +239,7 @@ export function GoogleMapView({
           title: `${rep.categoryLabel} (#${rep.id})`,
           zIndex: isSelected ? 100 : 10,
           icon: {
-            url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(getSvgPin(isSelected))}`,
+            url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(getSvgPin(rep.status, isSelected))}`,
             scaledSize: new google.maps.Size(scale, height),
             anchor: new google.maps.Point(scale / 2, height),
           },
@@ -236,11 +263,11 @@ export function GoogleMapView({
         const setSelected = (selected: boolean) => {
           const currentScale = selected ? 34 : 28;
           const currentHeight = currentScale + 10;
-          if (typeof (legacyMarker as any).setZIndex === "function") {
-            (legacyMarker as any).setZIndex(selected ? 100 : 10);
+          if (typeof legacyMarker.setZIndex === "function") {
+            legacyMarker.setZIndex(selected ? 100 : 10);
           }
           legacyMarker.setIcon({
-            url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(getSvgPin(selected))}`,
+            url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(getSvgPin(rep.status, selected))}`,
             scaledSize: new google.maps.Size(currentScale, currentHeight),
             anchor: new google.maps.Point(currentScale / 2, currentHeight),
           });
@@ -276,7 +303,7 @@ export function GoogleMapView({
         left: 40,
       });
     }
-  }, [displayedPlottableReports]);
+  }, [displayedPlottableReports, selectedReportId]);
 
   // Update marker visual styles and zIndex when selectedReportId changes without recreating markers or resetting bounds
   useEffect(() => {
@@ -337,7 +364,7 @@ export function GoogleMapView({
     if (mapInstanceRef.current && window.google?.maps?.event) {
       google.maps.event.trigger(mapInstanceRef.current, "resize");
     }
-  }, [selectedReportId, activeFilter]);
+  }, [selectedReportId]);
 
   // Handle window / orientation resize
   useEffect(() => {
@@ -452,43 +479,48 @@ export function GoogleMapView({
           </div>
         )}
 
-        {/* Top Controls Overlay: Compact Filter Chips (Top-Left) */}
+        {/* Top Controls Overlay: Filter Drawer Trigger & Quick Info */}
         <div className="absolute top-3 left-3 sm:left-4 z-20 pointer-events-auto flex items-center gap-2">
-          {/* All Reports Chip */}
+          {/* Filter Drawer Trigger */}
           <button
             type="button"
-            role="button"
-            aria-pressed={activeFilter === "all"}
-            onClick={() => setActiveFilter("all")}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold shadow-xs shrink-0 flex items-center gap-1.5 min-h-[36px] transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none ${
-              activeFilter === "all"
+            onClick={() => setIsFilterOpen(true)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold shadow-md shrink-0 flex items-center gap-1.5 min-h-[36px] transition-all cursor-pointer ${
+              activeFilterCount > 0
                 ? "bg-primary text-on-primary ring-1 ring-primary/20"
-                : "bg-surface-container-lowest/95 text-on-surface border border-surface-container hover:bg-surface-container-low"
+                : "bg-surface-container-lowest/95 backdrop-blur-md text-on-surface border border-surface-container hover:bg-surface-container-low"
             }`}
           >
-            <span className="material-symbols-outlined text-[16px]">layers</span>
-            <span>All reports ({reports.length})</span>
+            <span className="material-symbols-outlined text-[16px]">filter_list</span>
+            <span>Filters</span>
+            {activeFilterCount > 0 && (
+              <span className="w-4 h-4 rounded-full bg-surface-container-lowest text-primary text-[10px] font-bold flex items-center justify-center">
+                {activeFilterCount}
+              </span>
+            )}
           </button>
 
-          {/* Mapped Reports Chip */}
-          <button
-            type="button"
-            role="button"
-            aria-pressed={activeFilter === "mapped"}
-            onClick={() => setActiveFilter("mapped")}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold shadow-xs shrink-0 flex items-center gap-1.5 min-h-[36px] transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none ${
-              activeFilter === "mapped"
-                ? "bg-primary text-on-primary ring-1 ring-primary/20"
-                : "bg-surface-container-lowest/95 text-on-surface border border-surface-container hover:bg-surface-container-low"
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                activeFilter === "mapped" ? "bg-on-primary" : "bg-secondary"
-              }`}
-            />
-            <span>Mapped ({validReports.length})</span>
-          </button>
+          {/* Mapped Count Chip */}
+          <div className="px-3 py-1.5 rounded-full bg-surface-container-lowest/95 backdrop-blur-md text-on-surface border border-surface-container text-xs font-semibold flex items-center gap-1.5 min-h-[36px] shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+            <span>{validReports.length} plottable</span>
+          </div>
+        </div>
+
+        {/* Floating Compact Status Legend (Top Left underneath filter chips) */}
+        <div className="absolute top-14 left-3 sm:left-4 z-20 pointer-events-auto bg-surface-container-lowest/95 backdrop-blur-md p-2 rounded-xl shadow-md border border-surface-container-high flex flex-col gap-1 text-[10px] font-medium text-on-surface max-w-[150px]">
+          <span className="font-mono text-[9px] uppercase tracking-wider text-on-surface-variant font-bold pb-0.5 border-b border-surface-container/60">
+            Status Legend
+          </span>
+          {(["REPORTED", "UNDER_REVIEW", "IN_PROGRESS", "RESOLVED"] as StandardReportStatus[]).map((st) => {
+            const cfg = STATUS_CONFIG[st];
+            return (
+              <div key={st} className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${cfg.dotColor}`}></span>
+                <span className="truncate">{cfg.label}</span>
+              </div>
+            );
+          })}
         </div>
 
         {/* Floating Current-Location Button: Positioned Top-Right, cleanly separated from filter chips */}
@@ -511,8 +543,8 @@ export function GoogleMapView({
           </div>
         )}
 
-        {/* Sub-banner for unmapped reports when "all" is active */}
-        {activeFilter === "all" && unmappedReports.length > 0 && validReports.length > 0 && (
+        {/* Sub-banner for unmapped reports when filter matched reports lack coordinates */}
+        {unmappedReports.length > 0 && validReports.length > 0 && (
           <div className="absolute top-14 left-3 sm:left-4 z-20 pointer-events-auto max-w-[calc(100%-4.5rem)] sm:max-w-xs">
             <div className="px-3 py-1.5 rounded-xl bg-surface-container-lowest/95 backdrop-blur-sm border border-surface-container flex items-center justify-between text-[11px] text-on-surface-variant shadow-xs animate-fadeIn">
               <span className="flex items-center gap-1.5 truncate">
@@ -520,7 +552,7 @@ export function GoogleMapView({
                   info
                 </span>
                 <span className="truncate">
-                  {unmappedReports.length} unmapped report{unmappedReports.length > 1 ? "s" : ""} lack GPS
+                  {unmappedReports.length} report{unmappedReports.length > 1 ? "s" : ""} lack GPS
                 </span>
               </span>
               <Link
@@ -602,47 +634,33 @@ export function GoogleMapView({
                   location_off
                 </span>
                 <h2 className="text-sm font-semibold text-on-surface">
-                  No plottable coordinates
+                  No matching plottable reports
                 </h2>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
-                  {reports.length} report{reports.length > 1 ? "s" : ""} recorded, but valid location coordinates are unavailable.
+                  No reports with valid GPS coordinates matched your active filters.
                 </p>
-                <Link
-                  href="/reports"
-                  className="mt-1 px-4 py-2.5 rounded-xl bg-surface-container text-primary text-xs font-semibold hover:bg-surface-container-high transition-colors inline-flex items-center gap-1.5 border border-surface-container-high shadow-xs active:scale-[0.98] min-h-[40px]"
-                >
-                  <span className="material-symbols-outlined text-[16px]">list_alt</span>
-                  <span>View in report list</span>
-                </Link>
-              </div>
-            </div>
-          )}
-
-        {/* MAPPED FILTER SELECTED BUT 0 MAPPED REPORTS: Compact, centered card */}
-        {!isLoading &&
-          !error &&
-          activeFilter === "mapped" &&
-          reports.length > 0 &&
-          validReports.length === 0 &&
-          loadStatus === "READY" && (
-            <div className="absolute inset-0 flex items-center justify-center p-4 z-20 pointer-events-none">
-              <div className="bg-surface-container-lowest/95 backdrop-blur-md rounded-2xl p-5 text-center shadow-lg border border-surface-container-high w-full max-w-[280px] sm:max-w-xs flex flex-col items-center gap-2 pointer-events-auto">
-                <span className="material-symbols-outlined text-secondary text-[36px]">
-                  pin_drop
-                </span>
-                <h2 className="text-sm font-semibold text-on-surface">
-                  No mapped reports
-                </h2>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  All {reports.length} report{reports.length > 1 ? "s" : ""} lack GPS coordinates.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveFilter("all")}
-                  className="mt-1 px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors inline-flex items-center gap-1.5 shadow-sm active:scale-[0.98] min-h-[40px]"
-                >
-                  <span>View all reports</span>
-                </button>
+                <div className="flex items-center gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleApplyFilters({
+                      radiusKm: "all",
+                      periodDays: "all",
+                      category: "all",
+                      status: "all",
+                      sortBy: "newest",
+                      pageSize: 50,
+                    })}
+                    className="px-3 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors shadow-xs"
+                  >
+                    Reset filters
+                  </button>
+                  <Link
+                    href="/reports"
+                    className="px-3 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors"
+                  >
+                    View list
+                  </Link>
+                </div>
               </div>
             </div>
           )}
@@ -744,21 +762,25 @@ export function GoogleMapView({
           <div className="absolute bottom-3 left-3 right-3 sm:left-4 sm:right-auto sm:w-96 z-30 pointer-events-auto bg-surface-container-lowest/95 backdrop-blur-md rounded-2xl p-3.5 shadow-xl border border-surface-container-high flex flex-col gap-2.5 animate-fadeIn">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs text-secondary font-semibold uppercase tracking-wider">
                     Report #{selectedReport.id}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-surface-container text-primary font-mono text-[10px] font-semibold">
-                    {selectedReport.status}
-                  </span>
+                  <div className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold flex items-center gap-1 ${getStatusConfig(selectedReport.status).badgeClass}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${getStatusConfig(selectedReport.status).dotColor}`}></span>
+                    <span>{getStatusConfig(selectedReport.status).label}</span>
+                  </div>
+                  {isTestReport(selectedReport) && (
+                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold tracking-wider uppercase bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                      TEST DATA
+                    </span>
+                  )}
                 </div>
                 <h3 className="text-sm font-bold text-on-surface truncate mt-0.5">
                   {selectedReport.categoryLabel}
                 </h3>
                 <span className="text-xs text-on-surface-variant truncate">
-                  {selectedReport.gpsAccuracyMeters != null
-                    ? `Captured · ±${Math.round(selectedReport.gpsAccuracyMeters)}m accuracy`
-                    : "Device location recorded"}
+                  {formatApproximateCoordinates(selectedReport.latitude, selectedReport.longitude)}
                 </span>
                 <span className="font-mono text-[10px] text-on-surface-variant mt-0.5">
                   {formatTimestamp(selectedReport.capturedAt)}
@@ -789,34 +811,34 @@ export function GoogleMapView({
               </div>
             </div>
 
-            {/* Coordinates & External Link Controls */}
-            {hasLocation && (
-              <div className="pt-2 border-t border-surface-container flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] text-on-surface truncate">
-                  {formatCoordinates(selectedReport.latitude, selectedReport.longitude)}
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openExternalMap(selectedReport.latitude, selectedReport.longitude)}
-                    className="px-2.5 py-1 rounded-lg bg-surface-container text-primary text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center gap-1 min-h-[30px]"
-                  >
-                    <span className="material-symbols-outlined text-[13px]">open_in_new</span>
-                    <span>OSM</span>
-                  </button>
-
-                  <Link
-                    href={`/reports/${selectedReport.id}`}
-                    className="px-2.5 py-1 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors flex items-center gap-1 min-h-[30px]"
-                  >
-                    <span>Details</span>
-                  </Link>
-                </div>
+            {/* Navigation & Details Action Button */}
+            <div className="pt-2 border-t border-surface-container flex items-center justify-between gap-2">
+              <span className="text-[11px] text-on-surface-variant flex items-center gap-1">
+                <span className="material-symbols-outlined text-[14px] text-emerald-600">verified</span>
+                <span>Verified GPS location</span>
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Link
+                  href={`/reports/${selectedReport.id}`}
+                  className="px-3.5 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors flex items-center gap-1 shadow-sm"
+                >
+                  <span>View Details</span>
+                  <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                </Link>
               </div>
-            )}
+            </div>
           </div>
         )}
       </main>
+
+      {/* Shared Community Filter Drawer */}
+      <FilterDrawer
+        isOpen={isFilterOpen}
+        onClose={() => setIsFilterOpen(false)}
+        filters={filters}
+        onApply={handleApplyFilters}
+        totalMatched={validReports.length}
+      />
 
       <BottomNav />
     </div>

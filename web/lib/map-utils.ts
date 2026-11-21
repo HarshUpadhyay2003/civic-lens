@@ -100,3 +100,104 @@ export function openExternalMap(lat: number | null | undefined, lng: number | nu
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+/**
+ * Validates that latitude and longitude form a valid WGS84 coordinate pair.
+ */
+export function isValidCoordinatePair(lat: unknown, lng: unknown): boolean {
+  if (typeof lat !== "number" || typeof lng !== "number") return false;
+  if (!isFinite(lat) || !isFinite(lng)) return false;
+  if (isNaN(lat) || isNaN(lng)) return false;
+  if (lat < -90 || lat > 90) return false;
+  if (lng < -180 || lng > 180) return false;
+  return true;
+}
+
+export interface LocationReadinessResult {
+  isReady: boolean;
+  isAcquiring: boolean;
+  reason?: string;
+}
+
+/**
+ * Evaluates whether evidence location metadata satisfies the location-readiness gate.
+ * Prevents submitting reports while GPS is acquiring, unverified, or out of bounds.
+ */
+export function validateLocationReadiness(
+  metadata: {
+    latitude?: number | null;
+    longitude?: number | null;
+    gpsAccuracyMeters?: number | null;
+    locationStatus?: string | null;
+    positionTimestamp?: string | null;
+    capturedAt?: string | null;
+  } | null | undefined
+): LocationReadinessResult {
+  if (!metadata) {
+    return { isReady: false, isAcquiring: false, reason: "Evidence metadata missing" };
+  }
+
+  if (metadata.locationStatus === "ACQUIRING" || metadata.locationStatus === "IDLE") {
+    return { isReady: false, isAcquiring: true, reason: "Getting your location…" };
+  }
+
+  if (metadata.locationStatus === "PERMISSION_DENIED") {
+    return {
+      isReady: false,
+      isAcquiring: false,
+      reason: "Location permission is required to submit a report. Please enable location access in browser settings.",
+    };
+  }
+
+  if (metadata.locationStatus === "TIMEOUT") {
+    return {
+      isReady: false,
+      isAcquiring: false,
+      reason: "Location request timed out. Move outdoors for a clear sky view and tap Try again.",
+    };
+  }
+
+  if (metadata.locationStatus === "UNAVAILABLE") {
+    return {
+      isReady: false,
+      isAcquiring: false,
+      reason: "Location is unavailable. Ensure device GPS is turned on and tap Try again.",
+    };
+  }
+
+  if (metadata.latitude == null || metadata.longitude == null) {
+    return {
+      isReady: false,
+      isAcquiring: false,
+      reason: "GPS coordinates are mandatory to submit a report.",
+    };
+  }
+
+  if (!isValidCoordinatePair(metadata.latitude, metadata.longitude)) {
+    return { isReady: false, isAcquiring: false, reason: "Coordinates are out of valid range" };
+  }
+
+  if (
+    metadata.gpsAccuracyMeters != null &&
+    (!isFinite(metadata.gpsAccuracyMeters) || metadata.gpsAccuracyMeters < 0 || metadata.gpsAccuracyMeters > 500)
+  ) {
+    return { isReady: false, isAcquiring: false, reason: "GPS accuracy exceeds usable threshold (>500m)" };
+  }
+
+  // Freshness check: fix cannot be > 5 minutes older than photo capture
+  if (metadata.positionTimestamp && metadata.capturedAt) {
+    const posTime = new Date(metadata.positionTimestamp).getTime();
+    const capTime = new Date(metadata.capturedAt).getTime();
+    if (!isNaN(posTime) && !isNaN(capTime)) {
+      const ageMs = capTime - posTime;
+      if (ageMs > 5 * 60 * 1000) {
+        return { isReady: false, isAcquiring: false, reason: "Location fix is stale (>5m old)" };
+      }
+      if (ageMs < -60 * 1000) {
+        return { isReady: false, isAcquiring: false, reason: "Invalid future position timestamp" };
+      }
+    }
+  }
+
+  return { isReady: true, isAcquiring: false };
+}
+

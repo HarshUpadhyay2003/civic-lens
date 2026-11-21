@@ -5,9 +5,9 @@ import Link from "next/link";
 import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { Report } from "@/types/report";
-import { formatDateAndTime } from "@/lib/format-utils";
-import { openExternalMap } from "@/lib/map-utils";
-import { DebugLatencyPanel } from "../debug/DebugLatencyPanel";
+import { formatDateAndTime, formatApproximateCoordinates } from "@/lib/format-utils";
+import { isTestReport } from "@/lib/gps-test-store";
+import { getStatusConfig } from "@/lib/status-utils";
 
 interface ReportDetailProps {
   report: Report;
@@ -16,14 +16,15 @@ interface ReportDetailProps {
 
 export function ReportDetail({ report, onBack }: ReportDetailProps) {
   const hasLocation = report.latitude != null && report.longitude != null;
-  const posTiming = formatDateAndTime(report.positionTimestamp);
   const capturedTiming = formatDateAndTime(report.capturedAt);
   const submittedTiming = formatDateAndTime(report.submittedAt);
+  const statusCfg = getStatusConfig(report.status);
+  const approxLocation = formatApproximateCoordinates(report.latitude, report.longitude);
 
   return (
     <div className="flex flex-col min-h-screen bg-surface">
       <Header
-        title="Report Detail"
+        title="Report Details"
         subtitle={`ID: ${report.id}`}
         showBack
         onBack={onBack}
@@ -32,11 +33,21 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
 
       <main className="flex-1 flex flex-col relative w-full pt-16 pb-24 bg-surface max-w-md mx-auto">
         <div className="flex flex-col w-full px-4 pt-3 pb-6 gap-4">
-          {/* Header Status Row */}
-          <div className="flex items-center justify-end">
-            <div className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-mono text-xs font-semibold flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-secondary"></span>
-              <span>{report.status}</span>
+          {/* Header Status & Identity Row */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs text-on-surface-variant font-semibold">
+              Report #{report.id}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isTestReport(report) && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                  TEST DATA
+                </span>
+              )}
+              <div className={`px-3 py-1 rounded-full font-mono text-xs font-semibold flex items-center gap-1.5 ${statusCfg.badgeClass}`}>
+                <span className={`w-2 h-2 rounded-full ${statusCfg.dotColor}`}></span>
+                <span>{statusCfg.label}</span>
+              </div>
             </div>
           </div>
 
@@ -77,7 +88,7 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
             </div>
           </div>
 
-          {/* Location Telemetry Section */}
+          {/* Simplified Citizen Location Card */}
           <div className="rounded-2xl p-5 bg-surface-container-lowest shadow-md flex flex-col gap-3.5 border border-surface-container-high">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-primary">
@@ -85,113 +96,48 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
                   location_on
                 </span>
                 <span className="text-base text-on-surface font-bold tracking-tight">
-                  Location & Telemetry
+                  Location Overview
                 </span>
               </div>
-              <span className="font-mono text-[10px] text-on-surface-variant bg-surface-container px-2.5 py-0.5 rounded-full font-medium">
-                Device location
-              </span>
+              {hasLocation && (
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 px-2.5 py-0.5 rounded-full font-semibold border border-emerald-500/20">
+                  <span className="material-symbols-outlined text-[13px]">verified</span>
+                  <span>Location Verified</span>
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-col gap-2.5 p-3.5 rounded-xl bg-surface-container-low border border-surface-container/80">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col min-w-0">
-                  <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                    Latitude
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-on-surface mt-0.5 select-all break-all">
-                    {report.latitude != null ? String(report.latitude) : "Not available"}
-                  </span>
-                </div>
-
-                <div className="flex flex-col min-w-0">
-                  <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                    Longitude
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-on-surface mt-0.5 select-all break-all">
-                    {report.longitude != null ? String(report.longitude) : "Not available"}
-                  </span>
-                </div>
+            <div className="flex flex-col gap-2 p-3.5 rounded-xl bg-surface-container-low border border-surface-container/80">
+              <div className="flex flex-col min-w-0">
+                <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
+                  Approximate Neighborhood Area
+                </span>
+                <span className="text-sm font-semibold text-on-surface mt-0.5">
+                  {approxLocation}
+                </span>
               </div>
-
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-surface-container/60">
-                <div className="flex flex-col min-w-0">
-                  <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                    GPS Accuracy
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-on-surface mt-0.5 truncate">
-                    {report.gpsAccuracyMeters != null
-                      ? `±${report.gpsAccuracyMeters} m`
-                      : "Not available"}
-                  </span>
-                </div>
-
-                <div className="flex flex-col min-w-0">
-                  <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                    Location Source
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-on-surface mt-0.5 capitalize truncate">
-                    {report.locationSource
-                      ? report.locationSource === "device_geolocation"
-                        ? "Device location"
-                        : report.locationSource.replace(/_/g, " ")
-                      : "Not available"}
-                  </span>
-                </div>
-              </div>
-
-              {hasLocation && (
-                <div className="pt-2 border-t border-surface-container/60 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => openExternalMap(report.latitude, report.longitude)}
-                    className="px-3.5 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors flex items-center gap-1.5 shadow-sm active:scale-95"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">
-                      open_in_new
-                    </span>
-                    <span>View location</span>
-                  </button>
-                </div>
-              )}
+              <p className="text-[11px] text-on-surface-variant leading-relaxed pt-1 border-t border-surface-container/60">
+                Exact geographic coordinates are protected for citizen privacy and shared with authorized sanitation crews.
+              </p>
             </div>
           </div>
 
-          {/* Timing Metadata Section */}
+          {/* Timing & Submission Details */}
           <div className="rounded-2xl p-5 bg-surface-container-lowest shadow-md flex flex-col gap-3.5 border border-surface-container-high">
             <div className="flex items-center gap-2 text-primary">
               <span className="material-symbols-outlined text-[20px]">
                 schedule
               </span>
               <span className="text-base text-on-surface font-bold tracking-tight">
-                Timing Details
+                Report Timeline
               </span>
             </div>
 
             <div className="flex flex-col gap-3 p-3.5 rounded-xl bg-surface-container-low border border-surface-container/80 text-xs">
-              {/* GPS Position Timestamp */}
+              {/* Captured Timestamp */}
               <div className="flex flex-col min-w-0 gap-0.5">
                 <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                  GPS Position Timestamp
-                </span>
-                {report.positionTimestamp ? (
-                  <div className="flex flex-col font-mono text-xs font-semibold text-on-surface">
-                    <span>{posTiming.dateStr}</span>
-                    {posTiming.timeStr && (
-                      <span className="text-on-surface-variant text-[11px] mt-0.5 font-normal">
-                        {posTiming.timeStr}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <span className="font-mono text-xs font-semibold text-on-surface">Not available</span>
-                )}
-              </div>
-
-              {/* Captured Timestamp */}
-              <div className="flex flex-col min-w-0 gap-0.5 pt-2.5 border-t border-surface-container/60">
-                <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                  Captured Timestamp
+                  Evidence Captured At
                 </span>
                 {report.capturedAt ? (
                   <div className="flex flex-col font-mono text-xs font-semibold text-on-surface">
@@ -210,7 +156,7 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
               {/* Submitted Timestamp */}
               <div className="flex flex-col min-w-0 gap-0.5 pt-2.5 border-t border-surface-container/60">
                 <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                  Submitted Timestamp
+                  Report Received By CivicLens
                 </span>
                 {report.submittedAt ? (
                   <div className="flex flex-col font-mono text-xs font-semibold text-on-surface">
@@ -228,20 +174,17 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
             </div>
           </div>
 
-          {/* Temporary Latency & Diagnostic Panel */}
-          <DebugLatencyPanel diagnostic={report.diagnosticTiming} />
-
-          {/* Citizen Confirmation Reassurance */}
+          {/* Status Description Banner */}
           <div className="rounded-2xl p-4 bg-surface-container-low flex items-start gap-3 border border-surface-container">
-            <span className="material-symbols-outlined text-secondary shrink-0 text-[22px] mt-0.5">
-              verified_user
+            <span className="material-symbols-outlined text-primary shrink-0 text-[22px] mt-0.5">
+              info
             </span>
             <div className="flex flex-col">
               <span className="text-xs text-on-surface font-semibold">
-                Citizen Confirmed Report
+                Status: {statusCfg.label}
               </span>
               <span className="text-[12px] text-on-surface-variant leading-relaxed mt-0.5">
-                This report is saved locally on your device with real camera and GPS evidence.
+                {statusCfg.description}
               </span>
             </div>
           </div>
@@ -254,7 +197,7 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
             <span className="material-symbols-outlined text-[18px]">
               arrow_back
             </span>
-            <span>Return to My Reports</span>
+            <span>Return to Reports</span>
           </Link>
         </div>
       </main>

@@ -19,6 +19,9 @@ export interface GeolocationData {
   errorMessage: string | null;
   acquiredAt: string | null;
   positionTimestamp: string | null;
+  acquisitionStartTime?: string | null;
+  acquisitionEndTime?: string | null;
+  acquisitionDurationMs?: number | null;
 }
 
 export function useGeolocation() {
@@ -30,10 +33,15 @@ export function useGeolocation() {
     errorMessage: null,
     acquiredAt: null,
     positionTimestamp: null,
+    acquisitionStartTime: null,
+    acquisitionEndTime: null,
+    acquisitionDurationMs: null,
   });
 
   const watchIdRef = useRef<number | null>(null);
   const bestAccuracyRef = useRef<number | null>(null);
+  const watchStartTimeRef = useRef<number | null>(null);
+  const watchStartIsoRef = useRef<string | null>(null);
 
   const startWatching = useCallback(() => {
     if (typeof window === "undefined" || !("geolocation" in navigator)) {
@@ -45,6 +53,8 @@ export function useGeolocation() {
         errorMessage: "Geolocation is not supported by your device or browser.",
         acquiredAt: null,
         positionTimestamp: null,
+        acquisitionStartTime: null,
+        acquisitionDurationMs: null,
       });
       return;
     }
@@ -54,11 +64,24 @@ export function useGeolocation() {
       watchIdRef.current = null;
     }
 
-    setGeoState((prev) => ({
-      ...prev,
-      status: prev.latitude ? prev.status : "ACQUIRING",
+    const startNow = performance.now();
+    const startIso = new Date().toISOString();
+    watchStartTimeRef.current = startNow;
+    watchStartIsoRef.current = startIso;
+    bestAccuracyRef.current = null;
+
+    setGeoState({
+      latitude: null,
+      longitude: null,
+      accuracy: null,
+      status: "ACQUIRING",
       errorMessage: null,
-    }));
+      acquiredAt: null,
+      positionTimestamp: null,
+      acquisitionStartTime: startIso,
+      acquisitionEndTime: null,
+      acquisitionDurationMs: null,
+    });
 
     const options: PositionOptions = {
       enableHighAccuracy: true,
@@ -72,6 +95,10 @@ export function useGeolocation() {
         const roundedAccuracy = Math.round(currentAccuracy * 10) / 10;
         const posIsoTimestamp = position.timestamp
           ? new Date(position.timestamp).toISOString()
+          : null;
+        const fixReceivedIso = new Date().toISOString();
+        const elapsedDurationMs = watchStartTimeRef.current !== null
+          ? Math.round(performance.now() - watchStartTimeRef.current)
           : null;
 
         // Accept fix if it's the first fix or if it improves accuracy or maintains fresh fix
@@ -91,8 +118,11 @@ export function useGeolocation() {
             accuracy: roundedAccuracy,
             status: isLowAccuracy ? "LOW_ACCURACY" : "SUCCESS",
             errorMessage: null,
-            acquiredAt: posIsoTimestamp || new Date().toISOString(),
+            acquiredAt: posIsoTimestamp || fixReceivedIso,
             positionTimestamp: posIsoTimestamp,
+            acquisitionStartTime: watchStartIsoRef.current,
+            acquisitionEndTime: fixReceivedIso,
+            acquisitionDurationMs: elapsedDurationMs,
           });
         }
       },
@@ -116,19 +146,22 @@ export function useGeolocation() {
             break;
         }
 
-        setGeoState((prev) => {
-          if (prev.latitude !== null && prev.longitude !== null) {
-            return prev;
-          }
-          return {
-            latitude: null,
-            longitude: null,
-            accuracy: null,
-            status,
-            errorMessage: message,
-            acquiredAt: null,
-            positionTimestamp: null,
-          };
+        const errorIso = new Date().toISOString();
+        const elapsedDurationMs = watchStartTimeRef.current !== null
+          ? Math.round(performance.now() - watchStartTimeRef.current)
+          : null;
+
+        setGeoState({
+          latitude: null,
+          longitude: null,
+          accuracy: null,
+          status,
+          errorMessage: message,
+          acquiredAt: null,
+          positionTimestamp: null,
+          acquisitionStartTime: watchStartIsoRef.current,
+          acquisitionEndTime: errorIso,
+          acquisitionDurationMs: elapsedDurationMs,
         });
       },
       options

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { Report } from "@/types/report";
+import { calculateHaversineDistanceMeters } from "@/lib/map-utils";
 
 export type HomeStatus = "loading" | "success" | "empty" | "error";
 
@@ -13,6 +14,7 @@ interface CitizenHomeProps {
   status?: HomeStatus;
   errorMessage?: string | null;
   onRetry?: () => void;
+  userCoords?: { latitude: number | null; longitude: number | null } | null;
 }
 
 export function CitizenHome({
@@ -20,7 +22,30 @@ export function CitizenHome({
   status = "success",
   errorMessage,
   onRetry,
+  userCoords,
 }: CitizenHomeProps) {
+  // Compute actual counters from real report data
+  const totalReportsCount = reports.length;
+  
+  // Active reports: non-resolved reports (REPORTED, UNDER_REVIEW, IN_PROGRESS)
+  const activeReportsCount = reports.filter((r) => {
+    const s = (r.status || "REPORTED").toUpperCase().trim();
+    return s !== "RESOLVED" && s !== "VERIFIED";
+  }).length;
+
+  // Nearby reports: within 2km if device location available, or reports with valid coordinates
+  const nearbyReportsCount = userCoords?.latitude != null && userCoords?.longitude != null
+    ? reports.filter((r) => {
+        if (r.latitude == null || r.longitude == null) return false;
+        const dist = calculateHaversineDistanceMeters(
+          userCoords.latitude!,
+          userCoords.longitude!,
+          r.latitude,
+          r.longitude
+        );
+        return dist <= 2000;
+      }).length
+    : null;
   return (
     <div className="flex flex-col min-h-screen bg-surface">
       <Header title="CivicLens" subtitle="Cleanliness Intelligence" />
@@ -61,7 +86,7 @@ export function CitizenHome({
                   ) : reports.length > 0 ? (
                     <>
                       <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                      <span>{`${reports.length} active report${reports.length > 1 ? "s" : ""}`}</span>
+                      <span>{`${activeReportsCount} active issue${activeReportsCount === 1 ? "" : "s"} across ${totalReportsCount} total report${totalReportsCount === 1 ? "" : "s"}`}</span>
                     </>
                   ) : (
                     <>
@@ -163,7 +188,7 @@ export function CitizenHome({
           <div className="w-full bg-surface-container-lowest rounded-2xl p-4 shadow-sm border border-surface-container-high flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-on-surface">
-                Nearby activity
+                Reports summary
               </span>
               {status === "loading" ? (
                 <span className="font-mono text-xs font-semibold text-on-surface-variant px-2.5 py-0.5 rounded-full bg-surface-container flex items-center gap-1 animate-pulse">
@@ -174,13 +199,15 @@ export function CitizenHome({
                 <span className="font-mono text-xs font-semibold text-error px-2.5 py-0.5 rounded-full bg-error-container">
                   Load error
                 </span>
-              ) : reports.length === 0 ? (
+              ) : totalReportsCount === 0 ? (
                 <span className="font-mono text-xs font-semibold text-on-surface-variant px-2.5 py-0.5 rounded-full bg-surface-container">
                   No reports yet
                 </span>
               ) : (
                 <span className="font-mono text-xs font-semibold text-primary px-2.5 py-0.5 rounded-full bg-surface-container">
-                  {`${reports.length} report${reports.length === 1 ? "" : "s"} nearby`}
+                  {nearbyReportsCount !== null
+                    ? `${nearbyReportsCount} nearby (≤2km) · ${totalReportsCount} total`
+                    : `${totalReportsCount} total reports`}
                 </span>
               )}
             </div>

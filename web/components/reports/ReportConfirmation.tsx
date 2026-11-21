@@ -6,7 +6,7 @@ import { Header } from "../navigation/Header";
 import { Report } from "@/types/report";
 import { formatTimestamp } from "@/lib/format-utils";
 import { formatCoordinates, openExternalMap } from "@/lib/map-utils";
-import { DebugLatencyPanel } from "../debug/DebugLatencyPanel";
+import { isTestReport } from "@/lib/gps-test-store";
 
 interface ReportConfirmationProps {
   report: Report;
@@ -39,7 +39,7 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
               Report received
             </h1>
             <p className="text-xs text-on-surface-variant leading-relaxed max-w-xs">
-              Your evidence report has been saved to device storage.
+              Your evidence report has been submitted to CivicLens.
             </p>
           </div>
 
@@ -62,12 +62,19 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
                   {report.categoryLabel}
                 </span>
                 <span className="text-[11px] text-on-surface-variant truncate">
-                  {report.gpsAccuracyMeters != null
-                    ? `Location captured · ±${Math.round(report.gpsAccuracyMeters)}m`
-                    : "Location recorded"}
+                  {report.isExplicitlyRefreshed
+                    ? `Location explicitly refreshed · ±${Math.round(report.gpsAccuracyMeters || 0)}m`
+                    : hasLocation
+                    ? `Location captured · ±${Math.round(report.gpsAccuracyMeters || 0)}m`
+                    : "Location unavailable"}
                 </span>
-                <span className="font-mono text-[10px] text-primary font-medium mt-0.5">
-                  ID: {report.id} · {formatTimestamp(report.capturedAt)}
+                <span className="font-mono text-[10px] text-primary font-medium mt-0.5 flex items-center gap-1.5 flex-wrap">
+                  <span>ID: {report.id} · {formatTimestamp(report.capturedAt)}</span>
+                  {isTestReport(report) && (
+                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold tracking-wider uppercase bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                      TEST DATA
+                    </span>
+                  )}
                 </span>
               </div>
             </div>
@@ -96,9 +103,6 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
               </div>
             )}
           </div>
-
-          {/* Temporary Latency & Diagnostic Panel */}
-          <DebugLatencyPanel diagnostic={report.diagnosticTiming} />
 
           {/* Action CTAs */}
           <div className="flex flex-col w-full gap-2 pt-2">

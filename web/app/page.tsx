@@ -4,16 +4,25 @@ import React, { useState, useEffect, useCallback } from "react";
 import { CitizenHome, HomeStatus } from "@/components/home/CitizenHome";
 import { getStoredReportsWithImages } from "@/lib/report-store";
 import { Report } from "@/types/report";
+import { useGeolocation } from "@/hooks/useGeolocation";
 
 export default function HomePage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [status, setStatus] = useState<HomeStatus>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState<number>(0);
 
-  const loadReports = useCallback(() => {
-    let isMounted = true;
+  // Optional background geolocation to power accurate nearby distance calculation
+  const geo = useGeolocation();
+
+  const handleRetry = useCallback(() => {
     setStatus("loading");
     setErrorMessage(null);
+    setRetryKey((prev) => prev + 1);
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
 
     getStoredReportsWithImages()
       .then((data) => {
@@ -24,6 +33,7 @@ export default function HomePage() {
         } else {
           setStatus("success");
         }
+        setErrorMessage(null);
       })
       .catch((err) => {
         if (!isMounted) return;
@@ -37,19 +47,15 @@ export default function HomePage() {
     return () => {
       isMounted = false;
     };
-  }, []);
-
-  useEffect(() => {
-    const cleanup = loadReports();
-    return cleanup;
-  }, [loadReports]);
+  }, [retryKey]);
 
   return (
     <CitizenHome
       reports={reports}
       status={status}
       errorMessage={errorMessage}
-      onRetry={loadReports}
+      onRetry={handleRetry}
+      userCoords={geo.latitude != null && geo.longitude != null ? { latitude: geo.latitude, longitude: geo.longitude } : null}
     />
   );
 }

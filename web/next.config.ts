@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
     "ultra-genetics-catwalk.ngrok-free.dev",
     "*.ngrok-free.dev",
     "*.ngrok.io",
+    '*.trycloudflare.com'
   ],
 };
 

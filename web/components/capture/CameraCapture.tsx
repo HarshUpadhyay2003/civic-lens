@@ -4,25 +4,33 @@ import React, { useState, useRef, useEffect } from "react";
 import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { useGeolocation } from "@/hooks/useGeolocation";
-import { EvidenceMetadata, ImageOptimizationDiagnostics } from "@/types/report";
+import { EvidenceMetadata, ImageOptimizationDiagnostics, CanonicalLocationSnapshot } from "@/types/report";
 import { formatLocationStatus } from "@/lib/format-utils";
 import { optimizeImage } from "@/lib/image-optimizer";
-import { BenchmarkProfileSelector } from "../debug/BenchmarkProfileSelector";
+import {
+  isGpsTestModeEnabled,
+  getSelectedMovementCondition,
+  getSelectedPhysicalPoint,
+  getTestBatchId,
+  getPhysicalTargetId,
+  getApproxMovementSteps,
+  PHYSICAL_POINTS,
+} from "@/lib/gps-test-store";
 
 interface CameraCaptureProps {
   onCapture: (imageDataUrl: string, metadata: EvidenceMetadata) => void;
   onCancel: () => void;
+  geo: ReturnType<typeof useGeolocation>;
 }
 
-export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
+export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [capturedAtTimestamp, setCapturedAtTimestamp] = useState<string | null>(null);
   const [isOptimizing, setIsOptimizing] = useState<boolean>(false);
   const [diagnostics, setDiagnostics] = useState<ImageOptimizationDiagnostics | null>(null);
-
-  const geo = useGeolocation();
+  const [locationSnapshot, setLocationSnapshot] = useState<CanonicalLocationSnapshot | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -49,6 +57,21 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
       setObjectUrl(url);
 
       const capturedTs = new Date().toISOString();
+
+      // Freeze canonical location snapshot at the precise moment of evidence photo capture
+      const snap: CanonicalLocationSnapshot = {
+        latitude: geo.latitude,
+        longitude: geo.longitude,
+        gpsAccuracyMeters: geo.accuracy,
+        positionTimestamp: geo.positionTimestamp || capturedTs,
+        locationStatus: geo.status,
+        locationSource: "device_geolocation",
+        acquisitionStartTime: geo.acquisitionStartTime || null,
+        acquisitionEndTime: geo.acquisitionEndTime || capturedTs,
+        acquisitionDurationMs: geo.acquisitionDurationMs || null,
+        isExplicitlyRefreshed: false,
+      };
+      setLocationSnapshot(snap);
 
       // Client-side image optimization BEFORE HTTP POST
       const result = await optimizeImage(file);
@@ -83,6 +106,10 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
 
   const triggerCamera = () => {
     setErrorMessage(null);
+    if (isGpsTestModeEnabled() && !getSelectedMovementCondition()) {
+      setErrorMessage("Movement Condition (Stationary or Walking) is required before capturing test evidence.");
+      return;
+    }
     if (cameraInputRef.current) {
       cameraInputRef.current.click();
     }
@@ -90,6 +117,10 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
 
   const triggerGallery = () => {
     setErrorMessage(null);
+    if (isGpsTestModeEnabled() && !getSelectedMovementCondition()) {
+      setErrorMessage("Movement Condition (Stationary or Walking) is required before capturing test evidence.");
+      return;
+    }
     if (galleryInputRef.current) {
       galleryInputRef.current.click();
     }
@@ -97,15 +128,62 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
 
   const handleContinue = () => {
     if (selectedImage) {
+      const isTestActive = isGpsTestModeEnabled();
+      const cond = isTestActive ? getSelectedMovementCondition() : null;
+
+      // Mandatory validation: movement condition required before completing test observation
+      if (isTestActive && !cond) {
+        setErrorMessage(
+          "Movement Condition is required for GPS Test Mode. Please select Stationary or Walking above before continuing."
+        );
+        return;
+      }
+
+      const selectedPt = isTestActive ? getSelectedPhysicalPoint() : null;
+      const selectedBatch = isTestActive && cond ? getTestBatchId(cond) : null;
+      const targetId = isTestActive && selectedPt ? getPhysicalTargetId(selectedPt) : null;
+      const steps = isTestActive ? (cond === "WALKING" ? getApproxMovementSteps() : null) : null;
+
+      // Finalize canonical snapshot: use frozen shutter snapshot if valid, else grab current fix
+      let finalSnapshot = locationSnapshot;
+      if (!finalSnapshot || finalSnapshot.latitude == null || finalSnapshot.longitude == null) {
+        finalSnapshot = {
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+          gpsAccuracyMeters: geo.accuracy,
+          positionTimestamp: geo.positionTimestamp || capturedAtTimestamp || new Date().toISOString(),
+          locationStatus: geo.status,
+          locationSource: "device_geolocation",
+          acquisitionStartTime: geo.acquisitionStartTime || null,
+          acquisitionEndTime: geo.acquisitionEndTime || new Date().toISOString(),
+          acquisitionDurationMs: geo.acquisitionDurationMs || null,
+          isExplicitlyRefreshed: false,
+        };
+      }
+
       const metadata: EvidenceMetadata = {
         capturedAt: capturedAtTimestamp || new Date().toISOString(),
-        positionTimestamp: geo.positionTimestamp || null,
-        latitude: geo.latitude,
-        longitude: geo.longitude,
-        gpsAccuracyMeters: geo.accuracy,
-        locationSource: "device_geolocation",
-        locationStatus: geo.status,
+        positionTimestamp: finalSnapshot.positionTimestamp,
+        latitude: finalSnapshot.latitude,
+        longitude: finalSnapshot.longitude,
+        gpsAccuracyMeters: finalSnapshot.gpsAccuracyMeters,
+        locationSource: finalSnapshot.locationSource,
+        locationStatus: finalSnapshot.locationStatus,
         imageOptimization: diagnostics || undefined,
+        acquisitionStartTime: finalSnapshot.acquisitionStartTime,
+        acquisitionEndTime: finalSnapshot.acquisitionEndTime,
+        acquisitionDurationMs: finalSnapshot.acquisitionDurationMs,
+        isTestData: isTestActive ? true : undefined,
+        physicalPointLabel: isTestActive ? selectedPt : undefined,
+        plannedOffsetMeters:
+          isTestActive && selectedPt ? PHYSICAL_POINTS[selectedPt]?.plannedOffsetMeters ?? null : undefined,
+        movementCondition: isTestActive ? cond : undefined,
+        testBatchId: isTestActive ? selectedBatch : undefined,
+        physicalTargetId: isTestActive ? targetId : undefined,
+        approxMovementSteps: isTestActive ? steps : undefined,
+        movementDistanceEstimateMeters: null,
+        locationSnapshot: finalSnapshot,
+        isExplicitlyRefreshed: false,
       };
       onCapture(selectedImage, metadata);
     }
@@ -117,6 +195,7 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
       setObjectUrl(null);
     }
     setSelectedImage(null);
+    setLocationSnapshot(null);
     setCapturedAtTimestamp(null);
     setDiagnostics(null);
     setErrorMessage(null);
@@ -124,7 +203,12 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
     if (galleryInputRef.current) galleryInputRef.current.value = "";
   };
 
-  const { pillText, warningText } = formatLocationStatus(geo.status, geo.accuracy);
+  const isPhotoCaptured = !!selectedImage;
+  const displayStatus = isPhotoCaptured && locationSnapshot ? locationSnapshot.locationStatus : geo.status;
+  const displayAccuracy = isPhotoCaptured && locationSnapshot ? locationSnapshot.gpsAccuracyMeters : geo.accuracy;
+  const { pillText, warningText } = formatLocationStatus(displayStatus, displayAccuracy, {
+    isSnapshot: isPhotoCaptured && locationSnapshot?.latitude != null,
+  });
 
   return (
     <div className="flex flex-col min-h-screen bg-surface">
@@ -157,11 +241,6 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
         />
 
         <div className="flex flex-col items-center w-full px-4 pt-3 pb-2 select-none gap-3">
-          {/* Development Benchmark Compression Profile Selector */}
-          <div className="w-full">
-            <BenchmarkProfileSelector />
-          </div>
-
           {/* Camera Preview Stage */}
           <div className="relative w-full aspect-[4/3] min-h-[220px] max-h-[340px] rounded-2xl overflow-hidden bg-inverse-surface shadow-md flex flex-col justify-between p-3.5 border border-surface-container-high shrink-0">
             {isOptimizing ? (
@@ -222,15 +301,15 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
 
             {/* Real Dynamic Location Indicator Pill (Top-Left of Preview) */}
             <div className="relative z-20 self-start">
-              <div className="inline-flex items-center gap-1.5 bg-inverse-surface/85 backdrop-blur-md px-3 py-1 rounded-full shadow-sm max-w-[90%]">
-                <span className="material-symbols-outlined text-primary-fixed text-[15px] shrink-0">
+              <div className="inline-flex items-center gap-1.5 bg-black/80 backdrop-blur-md px-3 py-1.5 rounded-full shadow-lg border border-white/20 max-w-[90%]">
+                <span className="material-symbols-outlined text-emerald-400 text-[16px] shrink-0">
                   {geo.status === "ACQUIRING" || geo.status === "IDLE"
                     ? "sync"
                     : geo.status === "SUCCESS" || geo.status === "LOW_ACCURACY"
                     ? "location_on"
                     : "location_off"}
                 </span>
-                <span className="text-[11px] text-surface-container-lowest font-medium truncate">
+                <span className="text-[11px] text-white font-semibold truncate drop-shadow-sm">
                   {pillText}
                 </span>
               </div>
@@ -238,21 +317,21 @@ export function CameraCapture({ onCapture, onCancel }: CameraCaptureProps) {
 
             {/* Evidence Status Indicator (Bottom-Left of Preview) */}
             <div className="relative z-20 self-start mt-auto">
-              <div className="inline-flex items-center gap-2 bg-surface-container-lowest/95 backdrop-blur-md px-2.5 py-1 rounded-xl shadow-md border border-outline-variant/30">
+              <div className="inline-flex items-center gap-2 bg-black/80 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-lg border border-white/20 text-white">
                 <div className="relative flex items-center justify-center w-3.5 h-3.5">
                   <span
                     className={`w-2 h-2 rounded-full ${
                       geo.status === "SUCCESS"
-                        ? "bg-secondary"
+                        ? "bg-emerald-400"
                         : geo.status === "LOW_ACCURACY"
-                        ? "bg-warning"
-                        : "bg-primary"
+                        ? "bg-amber-400"
+                        : "bg-blue-400"
                     }`}
                   ></span>
-                  <span className="absolute w-3 h-3 rounded-full border border-secondary/40 animate-ping"></span>
+                  <span className="absolute w-3 h-3 rounded-full border border-emerald-400/40 animate-ping"></span>
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-[11px] text-on-surface font-semibold tracking-tight">
+                  <span className="text-[11px] text-white font-bold tracking-tight drop-shadow-sm">
                     {selectedImage
                       ? "Real evidence captured"
                       : "Evidence capture ready"}
