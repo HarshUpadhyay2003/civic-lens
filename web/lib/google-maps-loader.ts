@@ -3,6 +3,8 @@
  * CivicLens Clean — No external library dependencies.
  */
 
+import { getRuntimeConfig } from "./runtime-config";
+
 export type GoogleMapsLoadStatus =
   | "READY"
   | "MISSING_KEY"
@@ -43,28 +45,37 @@ export function isValidCoordinate(
  * Loads Google Maps JavaScript API singleton.
  * Prevents duplicate script elements in development Strict Mode and React re-renders.
  */
-export function loadGoogleMapsScript(): Promise<GoogleMapsLoadStatus> {
+export async function loadGoogleMapsScript(providedApiKey?: string): Promise<GoogleMapsLoadStatus> {
   if (typeof window === "undefined") {
-    return Promise.resolve("LOAD_ERROR");
+    return "LOAD_ERROR";
   }
 
   // Already loaded in window
   if (window.google?.maps?.Map) {
-    return Promise.resolve("READY");
+    return "READY";
   }
 
   if (inFlightPromise) {
     return inFlightPromise;
   }
 
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
+  inFlightPromise = (async () => {
+    const apiKey = (
+      providedApiKey !== undefined ? providedApiKey : (await getRuntimeConfig()).googleMapsApiKey
+    ).trim();
 
-  // Validate presence of API key (Demo or production key)
-  if (!apiKey || apiKey === "YOUR_GOOGLE_MAPS_DEMO_KEY" || apiKey === "YOUR_GOOGLE_MAPS_API_KEY") {
-    return Promise.resolve("MISSING_KEY");
-  }
+    // Validate presence of API key (Demo or production key)
+    if (
+      !apiKey ||
+      apiKey === "YOUR_GOOGLE_MAPS_DEMO_KEY" ||
+      apiKey === "YOUR_GOOGLE_MAPS_API_KEY" ||
+      apiKey === "YOUR_GOOGLE_MAPS_KEY_HERE"
+    ) {
+      inFlightPromise = null;
+      return "MISSING_KEY";
+    }
 
-  inFlightPromise = new Promise<GoogleMapsLoadStatus>((resolve) => {
+    return new Promise<GoogleMapsLoadStatus>((resolve) => {
     let isSettled = false;
     let cancelTimeout = () => {};
     const safeResolve = (val: GoogleMapsLoadStatus) => {
@@ -126,7 +137,8 @@ export function loadGoogleMapsScript(): Promise<GoogleMapsLoadStatus> {
     cancelTimeout = () => clearTimeout(timer);
 
     document.head.appendChild(script);
-  });
+    });
+  })();
 
   return inFlightPromise;
 }

@@ -1,14 +1,15 @@
 /**
  * CivicLens Clean — Frontend API Client
- * Routes all report and media operations to the FastAPI backend (NEXT_PUBLIC_FASTAPI_URL).
+ * Routes all report and media operations to the FastAPI backend via runtime config (FASTAPI_URL).
  */
 
 import { Report } from "@/types/report";
 import { CONSENT_NOTICE_VERSION, getStoredConsent } from "@/components/PrivacyConsentModal";
+import { getRuntimeConfig } from "./runtime-config";
 
-export function getFastApiBaseUrl(): string {
-  const url = process.env.NEXT_PUBLIC_FASTAPI_URL?.trim();
-  return (url || "http://localhost:8000").replace(/\/+$/, "");
+export async function getFastApiBaseUrl(): Promise<string> {
+  const cfg = await getRuntimeConfig();
+  return cfg.fastapiUrl.replace(/\/+$/, "");
 }
 
 export interface SubmitReportResult {
@@ -53,7 +54,8 @@ export const ApiAdapter = {
     }
 
     const qs = params.toString();
-    const targetUrl = `${getFastApiBaseUrl()}/api/v1/reports${qs ? `?${qs}` : ""}`;
+    const baseUrl = await getFastApiBaseUrl();
+    const targetUrl = `${baseUrl}/api/v1/reports${qs ? `?${qs}` : ""}`;
     const res = await fetch(targetUrl, {
       headers: { Accept: "application/json" },
       cache: "no-store",
@@ -67,7 +69,7 @@ export const ApiAdapter = {
     return (items || []).map((item: Record<string, unknown>) => {
       let imgUrl = typeof item.image === "string" ? item.image : "";
       if (imgUrl.startsWith("/api/v1/")) {
-        imgUrl = `${getFastApiBaseUrl()}${imgUrl}`;
+        imgUrl = `${baseUrl}${imgUrl}`;
       }
 
       return {
@@ -97,7 +99,8 @@ export const ApiAdapter = {
    * Fetches a single report by ID or public reference code from FastAPI backend.
    */
   async fetchReportById(id: string): Promise<Report | null> {
-    const targetUrl = `${getFastApiBaseUrl()}/api/v1/reports/${encodeURIComponent(id)}`;
+    const baseUrl = await getFastApiBaseUrl();
+    const targetUrl = `${baseUrl}/api/v1/reports/${encodeURIComponent(id)}`;
     const res = await fetch(targetUrl, {
       headers: { Accept: "application/json" },
       cache: "no-store",
@@ -111,7 +114,7 @@ export const ApiAdapter = {
     const item = await res.json();
     let imgUrl = typeof item.image === "string" ? item.image : "";
     if (imgUrl.startsWith("/api/v1/")) {
-      imgUrl = `${getFastApiBaseUrl()}${imgUrl}`;
+      imgUrl = `${baseUrl}${imgUrl}`;
     }
 
     return {
@@ -140,7 +143,8 @@ export const ApiAdapter = {
    * Submits a report to the FastAPI backend.
    */
   async submitReport(report: Report): Promise<SubmitReportResult> {
-    const targetUrl = `${getFastApiBaseUrl()}/api/v1/reports`;
+    const baseUrl = await getFastApiBaseUrl();
+    const targetUrl = `${baseUrl}/api/v1/reports`;
     const storedConsent = getStoredConsent();
     const payload = {
       ...report,
@@ -168,7 +172,7 @@ export const ApiAdapter = {
     const saved = await res.json();
     let imgUrl = typeof saved.image === "string" ? saved.image : `idb:${saved.id}`;
     if (imgUrl.startsWith("/api/v1/")) {
-      imgUrl = `${getFastApiBaseUrl()}${imgUrl}`;
+      imgUrl = `${baseUrl}${imgUrl}`;
     }
 
     return {

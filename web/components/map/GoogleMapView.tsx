@@ -13,6 +13,7 @@ import {
   isValidCoordinate,
   GoogleMapsLoadStatus,
 } from "@/lib/google-maps-loader";
+import { getRuntimeConfig } from "@/lib/runtime-config";
 import { isTestReport } from "@/lib/gps-test-store";
 import { getStatusConfig, STATUS_CONFIG, StandardReportStatus } from "@/lib/status-utils";
 import {
@@ -253,7 +254,8 @@ export function GoogleMapView({
       }
     });
 
-    loadGoogleMapsScript()
+    getRuntimeConfig()
+      .then((cfg) => loadGoogleMapsScript(cfg.googleMapsApiKey))
       .then((status) => {
         if (isMounted) {
           setLoadStatus(status);

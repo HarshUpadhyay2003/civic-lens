@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { getRuntimeConfig } from "@/lib/runtime-config";
 
 export const CONSENT_STORAGE_KEY = "civiclens_consent_v1";
 export const CONSENT_NOTICE_VERSION = "v1.0";
@@ -54,6 +55,23 @@ export function PrivacyConsentModal({
   onClose,
   canDismiss = false,
 }: PrivacyConsentModalProps) {
+  const [isGoogleAuthEnabled, setIsGoogleAuthEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let isMounted = true;
+    getRuntimeConfig()
+      .then((cfg) => {
+        if (isMounted) {
+          setIsGoogleAuthEnabled(cfg.enableGoogleAuth);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen || !canDismiss || !onClose) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -66,8 +84,6 @@ export function PrivacyConsentModal({
   }, [isOpen, canDismiss, onClose]);
 
   if (!isOpen || typeof document === "undefined") return null;
-
-  const isGoogleAuthEnabled = process.env.NEXT_PUBLIC_ENABLE_GOOGLE_AUTH === "true";
 
   const handleAgree = () => {
     const record = saveStoredConsent();
