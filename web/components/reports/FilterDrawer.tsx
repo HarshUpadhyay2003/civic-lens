@@ -1,16 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   CommunityFilterState,
   DEFAULT_COMMUNITY_FILTERS,
   FilterRadius,
   FilterPeriod,
   FilterSort,
+  applyCommunityFilters,
 } from "@/lib/filter-utils";
 import { CATEGORY_OPTIONS } from "@/lib/constants";
 import { StandardReportStatus, STATUS_CONFIG } from "@/lib/status-utils";
-import { ReportCategory } from "@/types/report";
+import { Report, ReportCategory } from "@/types/report";
 
 interface FilterDrawerProps {
   isOpen: boolean;
@@ -18,6 +19,8 @@ interface FilterDrawerProps {
   filters: CommunityFilterState;
   onApply: (newFilters: CommunityFilterState) => void;
   totalMatched?: number;
+  reports?: Report[];
+  userCoords?: { latitude: number | null; longitude: number | null } | null;
 }
 
 export function FilterDrawer({
@@ -26,6 +29,8 @@ export function FilterDrawer({
   filters,
   onApply,
   totalMatched,
+  reports,
+  userCoords,
 }: FilterDrawerProps) {
   if (!isOpen) return null;
 
@@ -35,6 +40,8 @@ export function FilterDrawer({
       filters={filters}
       onApply={onApply}
       totalMatched={totalMatched}
+      reports={reports}
+      userCoords={userCoords}
     />
   );
 }
@@ -44,11 +51,68 @@ function FilterDrawerContent({
   filters,
   onApply,
   totalMatched,
+  reports,
+  userCoords,
 }: Omit<FilterDrawerProps, "isOpen">) {
   const [draft, setDraft] = useState<CommunityFilterState>(filters);
+  const [localCoords, setLocalCoords] = useState<{ latitude: number; longitude: number } | null>(
+    userCoords?.latitude != null && userCoords?.longitude != null
+      ? { latitude: userCoords.latitude, longitude: userCoords.longitude }
+      : null
+  );
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  const effectiveCoords = useMemo(() => {
+    if (userCoords?.latitude != null && userCoords?.longitude != null) {
+      return userCoords;
+    }
+    return localCoords;
+  }, [userCoords, localCoords]);
+
+  const requestLocationGracefully = () => {
+    if (effectiveCoords?.latitude != null && effectiveCoords?.longitude != null) {
+      setLocationNotice(null);
+      return;
+    }
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      setLocationNotice("Location unavailable on this device — showing all matching reports.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocalCoords({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        });
+        setLocationNotice(null);
+      },
+      () => {
+        setLocationNotice("Location permission not granted — showing all matching reports.");
+      },
+      { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
+    );
+  };
+
+  const draftMatchedCount = useMemo(() => {
+    if (reports) {
+      return applyCommunityFilters(reports, draft, effectiveCoords).totalMatched;
+    }
+    return totalMatched;
+  }, [reports, draft, effectiveCoords, totalMatched]);
 
   const handleReset = () => {
     setDraft(DEFAULT_COMMUNITY_FILTERS);
+    setLocationNotice(null);
   };
 
   const handleSave = () => {
@@ -57,12 +121,17 @@ function FilterDrawerContent({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm animate-fadeIn">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Filter Reports"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-sm animate-fadeIn"
+    >
       {/* Click outside to close */}
       <div className="absolute inset-0" onClick={onClose}></div>
 
       {/* Drawer Body */}
-      <div className="relative w-full max-w-md bg-surface rounded-t-3xl shadow-2xl border-t border-surface-container-high flex flex-col max-h-[85vh] z-10 animate-slideUp">
+      <div className="relative w-full max-w-md bg-surface rounded-t-3xl shadow-2xl border-t border-surface-container-high flex flex-col max-h-[88dvh] z-10 animate-slideUp">
         {/* Drag handle */}
         <div className="w-12 h-1.5 bg-outline/30 rounded-full mx-auto mt-3 mb-1 shrink-0"></div>
 
@@ -74,12 +143,23 @@ function FilterDrawerContent({
             </span>
             <h2 className="text-base font-bold text-on-surface">Filter Reports</h2>
           </div>
-          <button
-            onClick={handleReset}
-            className="text-xs text-primary font-semibold hover:underline"
-          >
-            Reset all
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="text-xs text-primary font-semibold hover:underline"
+            >
+              Reset all
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close filters"
+              className="w-8 h-8 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">close</span>
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Filter Controls */}
@@ -96,7 +176,18 @@ function FilterDrawerContent({
                   <button
                     key={r}
                     type="button"
-                    onClick={() => setDraft((prev) => ({ ...prev, radiusKm: r }))}
+                    onClick={() => {
+                      if (r !== "all") {
+                        requestLocationGracefully();
+                      } else {
+                        setLocationNotice(null);
+                      }
+                      setDraft((prev) => ({
+                        ...prev,
+                        radiusKm: r,
+                        sortBy: r !== "all" ? "nearest" : prev.sortBy,
+                      }));
+                    }}
                     className={`h-9 rounded-xl text-xs font-semibold flex items-center justify-center transition-all ${
                       isSelected
                         ? "bg-primary text-on-primary shadow-sm"
@@ -108,6 +199,9 @@ function FilterDrawerContent({
                 );
               })}
             </div>
+            {locationNotice && (
+              <p className="text-[11px] text-on-surface-variant">{locationNotice}</p>
+            )}
           </div>
 
           {/* Period Filter */}
@@ -238,7 +332,12 @@ function FilterDrawerContent({
                   <button
                     key={sort}
                     type="button"
-                    onClick={() => setDraft((prev) => ({ ...prev, sortBy: sort }))}
+                    onClick={() => {
+                      if (sort === "nearest") {
+                        requestLocationGracefully();
+                      }
+                      setDraft((prev) => ({ ...prev, sortBy: sort }));
+                    }}
                     className={`h-9 rounded-xl text-xs font-semibold flex items-center justify-center capitalize transition-all ${
                       isSelected
                         ? "bg-primary text-on-primary shadow-sm"
@@ -253,14 +352,14 @@ function FilterDrawerContent({
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="p-4 border-t border-surface-container flex items-center gap-3 shrink-0 bg-surface">
+        {/* Sticky Footer Actions */}
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-surface-container flex items-center gap-3 shrink-0 bg-surface">
           <button
             type="button"
             onClick={onClose}
             className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors"
           >
-            Cancel
+            Close
           </button>
           <button
             type="button"
@@ -268,7 +367,11 @@ function FilterDrawerContent({
             className="flex-1 h-11 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors shadow-md flex items-center justify-center gap-1.5"
           >
             <span className="material-symbols-outlined text-[18px]">done</span>
-            <span>{totalMatched !== undefined ? `Apply (${totalMatched})` : "Apply Filters"}</span>
+            <span>
+              {draftMatchedCount !== undefined
+                ? `Show ${draftMatchedCount} ${draftMatchedCount === 1 ? "Report" : "Reports"}`
+                : "Apply Filters"}
+            </span>
           </button>
         </div>
       </div>

@@ -5,8 +5,8 @@ import Link from "next/link";
 import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { Report } from "@/types/report";
-import { formatTimestamp, formatApproximateCoordinates } from "@/lib/format-utils";
-import { formatCoordinates, openExternalMap } from "@/lib/map-utils";
+import { formatTimestamp, getReportDisplayId, getReportLocationLabel } from "@/lib/format-utils";
+import { openExternalMap } from "@/lib/map-utils";
 import {
   loadGoogleMapsScript,
   onGoogleMapsAuthFailure,
@@ -17,6 +17,7 @@ import { isTestReport } from "@/lib/gps-test-store";
 import { getStatusConfig, STATUS_CONFIG, StandardReportStatus } from "@/lib/status-utils";
 import {
   CommunityFilterState,
+  DEFAULT_COMMUNITY_FILTERS,
   getSavedCommunityFilters,
   saveCommunityFilters,
   applyCommunityFilters,
@@ -29,6 +30,103 @@ interface MarkerEntry {
   marker: google.maps.marker.AdvancedMarkerElement | google.maps.Marker;
   setSelected: (selected: boolean) => void;
   cleanup: () => void;
+}
+
+interface VisualPosition {
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Calculates visual display positions for reports, applying a tiny deterministic
+ * visual spiral/fan offset (~12-16m) if multiple pins fall within ~15m of each other.
+ * This guarantees all pins remain distinctly visible and clickable without stacking.
+ */
+function computeVisualPositions(reports: Report[]): Map<string, VisualPosition> {
+  const positions = new Map<string, VisualPosition>();
+  if (reports.length === 0) return positions;
+
+  const plottable = reports.filter(
+    (r) =>
+      r.latitude !== null &&
+      r.longitude !== null &&
+      isValidCoordinate(r.latitude, r.longitude)
+  );
+
+  const THRESHOLD_METERS = 15;
+  const visited = new Set<string>();
+  const clusters: Report[][] = [];
+
+  const getDistanceMeters = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+    const dLat = (lat2 - lat1) * 111320;
+    const avgLatRad = ((lat1 + lat2) / 2) * (Math.PI / 180);
+    const dLng = (lng2 - lng1) * 111320 * Math.cos(avgLatRad);
+    return Math.sqrt(dLat * dLat + dLng * dLng);
+  };
+
+  const sortedReports = [...plottable].sort((a, b) => a.id.localeCompare(b.id));
+
+  for (let i = 0; i < sortedReports.length; i++) {
+    const rep = sortedReports[i];
+    if (visited.has(rep.id)) continue;
+
+    const cluster: Report[] = [rep];
+    visited.add(rep.id);
+
+    for (let j = i + 1; j < sortedReports.length; j++) {
+      const other = sortedReports[j];
+      if (visited.has(other.id)) continue;
+
+      const isClose = cluster.some(
+        (c) =>
+          getDistanceMeters(c.latitude!, c.longitude!, other.latitude!, other.longitude!) <
+          THRESHOLD_METERS
+      );
+      if (isClose) {
+        cluster.push(other);
+        visited.add(other.id);
+      }
+    }
+    clusters.push(cluster);
+  }
+
+  for (const cluster of clusters) {
+    if (cluster.length === 1) {
+      const rep = cluster[0];
+      positions.set(rep.id, { lat: rep.latitude!, lng: rep.longitude! });
+      continue;
+    }
+
+    cluster.sort((a, b) => a.id.localeCompare(b.id));
+    const baseLat = cluster.reduce((sum, r) => sum + r.latitude!, 0) / cluster.length;
+    const baseLng = cluster.reduce((sum, r) => sum + r.longitude!, 0) / cluster.length;
+    const cosBaseLat = Math.cos(baseLat * (Math.PI / 180));
+    const count = cluster.length;
+    const baseRadiusMeters = 14;
+
+    cluster.forEach((rep, index) => {
+      let angleRad: number;
+      let radiusM: number;
+
+      if (count <= 6) {
+        angleRad = (2 * Math.PI * index) / count - Math.PI / 2;
+        radiusM = baseRadiusMeters;
+      } else {
+        angleRad = index * 2.39996; // Golden angle (~137.5 deg)
+        radiusM = 10 + index * 2.5;
+      }
+
+      const dLat = (radiusM * Math.sin(angleRad)) / 111320;
+      const dLng = (radiusM * Math.cos(angleRad)) / (111320 * Math.max(Math.abs(cosBaseLat), 0.01));
+
+      positions.set(rep.id, {
+        lat: Number((baseLat + dLat).toFixed(6)),
+        lng: Number((baseLng + dLng).toFixed(6)),
+      });
+    });
+  }
+
+  return positions;
 }
 
 function getSvgPin(status?: string | null, isSelected: boolean = false): string {
@@ -85,6 +183,8 @@ export function GoogleMapView({
   const markersRef = useRef<Map<string, MarkerEntry>>(new Map());
   const markerJustClickedRef = useRef<boolean>(false);
   const markerClickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const hasFittedInitialBoundsRef = useRef<boolean>(false);
+  const lastPlottedSignatureRef = useRef<string>("");
 
   // Apply agreed community filters to reports
   const { filteredReports: communityFiltered, activeFilterCount } = useMemo(() => {
@@ -115,6 +215,24 @@ export function GoogleMapView({
   const displayedPlottableReports = useMemo(() => {
     return validReports;
   }, [validReports]);
+
+  // Memoized visual positions with spiral/fan offset for any pins within ~15m
+  const visualPositions = useMemo(() => {
+    return computeVisualPositions(displayedPlottableReports);
+  }, [displayedPlottableReports]);
+
+  // Stable signature for report markers: prevents mobile marker recreation on GPS jitter
+  const plottableSignature = useMemo(() => {
+    return displayedPlottableReports
+      .map((r) => {
+        const pos = visualPositions.get(r.id);
+        const lat = pos ? pos.lat : r.latitude;
+        const lng = pos ? pos.lng : r.longitude;
+        return `${r.id}:${r.status}:${lat}:${lng}`;
+      })
+      .sort()
+      .join("|");
+  }, [displayedPlottableReports, visualPositions]);
 
   // Determine currently selected report
   const selectedReport = useMemo(() => {
@@ -153,30 +271,57 @@ export function GoogleMapView({
     };
   }, []);
 
-  // Update or clear markers and fit map bounds
+  // Update markers incrementally without destroying and recreating them on every render
   const updateMarkersAndBounds = useCallback(() => {
     const map = mapInstanceRef.current;
     if (!map || typeof window === "undefined" || !window.google?.maps) return;
 
-    // Clean up existing markers and clear event listeners
-    markersRef.current.forEach(({ cleanup }) => {
-      cleanup();
-    });
-    markersRef.current.clear();
-
     if (displayedPlottableReports.length === 0) {
-      // Sensible default center: Gujarat (Gandhinagar / Ahmedabad region)
-      map.setCenter({ lat: 23.2156, lng: 72.6369 });
-      map.setZoom(11);
+      // Remove all existing markers when filter results are empty
+      markersRef.current.forEach(({ cleanup }) => {
+        cleanup();
+      });
+      markersRef.current.clear();
+
+      if (!hasFittedInitialBoundsRef.current) {
+        map.setCenter({ lat: 23.2156, lng: 72.6369 });
+        map.setZoom(11);
+        hasFittedInitialBoundsRef.current = true;
+      }
       return;
     }
 
-    const bounds = new google.maps.LatLngBounds();
+    const activeIds = new Set(displayedPlottableReports.map((r) => r.id));
 
+    // 1. Remove markers no longer in filtered/plottable reports
+    markersRef.current.forEach(({ cleanup }, id) => {
+      if (!activeIds.has(id)) {
+        cleanup();
+        markersRef.current.delete(id);
+      }
+    });
+
+    const bounds = new google.maps.LatLngBounds();
+    let hasNewMarker = false;
+
+    // 2. Add only new markers (or preserve existing without recreation)
     displayedPlottableReports.forEach((rep) => {
+      const pos = visualPositions.get(rep.id) || {
+        lat: rep.latitude!,
+        lng: rep.longitude!,
+      };
+      const lat = pos.lat;
+      const lng = pos.lng;
+      bounds.extend({ lat, lng });
+
+      if (markersRef.current.has(rep.id)) {
+        // Marker already exists on map; keep mounted to prevent mobile flickering
+        return;
+      }
+
+      hasNewMarker = true;
       const isSelected = selectedReportId === rep.id;
-      const lat = rep.latitude!;
-      const lng = rep.longitude!;
+      const displayId = getReportDisplayId(rep);
 
       // Use modern AdvancedMarkerElement with addEventListener('gmp-click')
       if (window.google?.maps?.marker?.AdvancedMarkerElement) {
@@ -190,7 +335,7 @@ export function GoogleMapView({
         const advancedMarker = new google.maps.marker.AdvancedMarkerElement({
           map,
           position: { lat, lng },
-          title: `${rep.categoryLabel} (#${rep.id})`,
+          title: `${rep.categoryLabel} (${displayId})`,
           content: pinContainer,
           zIndex: isSelected ? 100 : 10,
           gmpClickable: true,
@@ -236,7 +381,7 @@ export function GoogleMapView({
         const legacyMarker = new google.maps.Marker({
           position: { lat, lng },
           map,
-          title: `${rep.categoryLabel} (#${rep.id})`,
+          title: `${rep.categoryLabel} (${displayId})`,
           zIndex: isSelected ? 100 : 10,
           icon: {
             url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(getSvgPin(rep.status, isSelected))}`,
@@ -285,25 +430,35 @@ export function GoogleMapView({
 
         markersRef.current.set(rep.id, { marker: legacyMarker, setSelected, cleanup });
       }
-
-      bounds.extend({ lat, lng });
     });
 
-    if (displayedPlottableReports.length === 1) {
-      map.setCenter({
-        lat: displayedPlottableReports[0].latitude!,
-        lng: displayedPlottableReports[0].longitude!,
-      });
-      map.setZoom(16);
-    } else {
-      map.fitBounds(bounds, {
-        top: 60,
-        right: 40,
-        bottom: 140,
-        left: 40,
-      });
+    // Fit map bounds only on initial mount or when the set of plotted reports changes
+    const signatureChanged = lastPlottedSignatureRef.current !== plottableSignature;
+    if (!hasFittedInitialBoundsRef.current || (hasNewMarker && signatureChanged)) {
+      lastPlottedSignatureRef.current = plottableSignature;
+      hasFittedInitialBoundsRef.current = true;
+
+      if (displayedPlottableReports.length === 1) {
+        const singleRep = displayedPlottableReports[0];
+        const singlePos = visualPositions.get(singleRep.id) || {
+          lat: singleRep.latitude!,
+          lng: singleRep.longitude!,
+        };
+        map.setCenter({
+          lat: singlePos.lat,
+          lng: singlePos.lng,
+        });
+        map.setZoom(16);
+      } else if (!bounds.isEmpty()) {
+        map.fitBounds(bounds, {
+          top: 60,
+          right: 40,
+          bottom: 140,
+          left: 40,
+        });
+      }
     }
-  }, [displayedPlottableReports, selectedReportId]);
+  }, [displayedPlottableReports, visualPositions, plottableSignature]);
 
   // Update marker visual styles and zIndex when selectedReportId changes without recreating markers or resetting bounds
   useEffect(() => {
@@ -642,14 +797,7 @@ export function GoogleMapView({
                 <div className="flex items-center gap-2 mt-1">
                   <button
                     type="button"
-                    onClick={() => handleApplyFilters({
-                      radiusKm: "all",
-                      periodDays: "all",
-                      category: "all",
-                      status: "all",
-                      sortBy: "newest",
-                      pageSize: 50,
-                    })}
+                    onClick={() => handleApplyFilters(DEFAULT_COMMUNITY_FILTERS)}
                     className="px-3 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors shadow-xs"
                   >
                     Reset filters
@@ -735,8 +883,8 @@ export function GoogleMapView({
                       <span className="text-xs font-bold text-on-surface truncate">
                         {r.categoryLabel}
                       </span>
-                      <span className="font-mono text-[10px] text-on-surface-variant">
-                        {formatCoordinates(r.latitude, r.longitude)}
+                      <span className="text-[11px] text-on-surface-variant truncate">
+                        {getReportLocationLabel(r)}
                       </span>
                     </div>
                     <button
@@ -764,7 +912,7 @@ export function GoogleMapView({
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs text-secondary font-semibold uppercase tracking-wider">
-                    Report #{selectedReport.id}
+                    Report #{getReportDisplayId(selectedReport)}
                   </span>
                   <div className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold flex items-center gap-1 ${getStatusConfig(selectedReport.status).badgeClass}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${getStatusConfig(selectedReport.status).dotColor}`}></span>
@@ -780,7 +928,7 @@ export function GoogleMapView({
                   {selectedReport.categoryLabel}
                 </h3>
                 <span className="text-xs text-on-surface-variant truncate">
-                  {formatApproximateCoordinates(selectedReport.latitude, selectedReport.longitude)}
+                  {getReportLocationLabel(selectedReport)}
                 </span>
                 <span className="font-mono text-[10px] text-on-surface-variant mt-0.5">
                   {formatTimestamp(selectedReport.capturedAt)}
@@ -838,6 +986,8 @@ export function GoogleMapView({
         filters={filters}
         onApply={handleApplyFilters}
         totalMatched={validReports.length}
+        reports={reports}
+        userCoords={userCoords}
       />
 
       <BottomNav />

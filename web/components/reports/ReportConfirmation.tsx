@@ -4,8 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Header } from "../navigation/Header";
 import { Report } from "@/types/report";
-import { formatTimestamp } from "@/lib/format-utils";
-import { formatCoordinates, openExternalMap } from "@/lib/map-utils";
+import { formatTimestamp, getReportDisplayId, getReportLocationLabel } from "@/lib/format-utils";
 import { isTestReport } from "@/lib/gps-test-store";
 
 interface ReportConfirmationProps {
@@ -15,14 +14,17 @@ interface ReportConfirmationProps {
 
 export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) {
   const hasLocation = report.latitude != null && report.longitude != null;
+  const displayId = getReportDisplayId(report);
+  const locationLabel = getReportLocationLabel(report);
 
   return (
     <div className="flex flex-col min-h-screen bg-surface">
       <Header
         title="Report Received"
-        subtitle="CivicLens Clean"
+        subtitle={`Ref: ${displayId}`}
         showBack
         onBack={onDone}
+        fallbackHref="/"
       />
 
       <main className="flex-1 flex flex-col items-center justify-center relative w-full px-4 pt-20 pb-12 bg-surface max-w-md mx-auto text-center">
@@ -34,7 +36,15 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
             </span>
           </div>
 
-          <div className="flex flex-col items-center gap-1">
+          <div className="flex flex-col items-center gap-1.5">
+            <div className="flex items-center justify-center gap-1.5 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/25 font-mono text-[10px] font-semibold uppercase tracking-wider">
+                Reported
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white border border-slate-800 font-mono text-[10px] font-bold uppercase tracking-wider shadow-xs">
+                TEST PILOT
+              </span>
+            </div>
             <h1 className="text-xl text-on-surface font-bold tracking-tight">
               Report received
             </h1>
@@ -62,14 +72,10 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
                   {report.categoryLabel}
                 </span>
                 <span className="text-[11px] text-on-surface-variant truncate">
-                  {report.isExplicitlyRefreshed
-                    ? `Location explicitly refreshed · ±${Math.round(report.gpsAccuracyMeters || 0)}m`
-                    : hasLocation
-                    ? `Location captured · ±${Math.round(report.gpsAccuracyMeters || 0)}m`
-                    : "Location unavailable"}
+                  {locationLabel}
                 </span>
                 <span className="font-mono text-[10px] text-primary font-medium mt-0.5 flex items-center gap-1.5 flex-wrap">
-                  <span>ID: {report.id} · {formatTimestamp(report.capturedAt)}</span>
+                  <span>ID: {displayId} · {formatTimestamp(report.capturedAt)}</span>
                   {isTestReport(report) && (
                     <span className="px-1.5 py-0.2 rounded text-[9px] font-bold tracking-wider uppercase bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
                       TEST DATA
@@ -79,52 +85,57 @@ export function ReportConfirmation({ report, onDone }: ReportConfirmationProps) 
               </div>
             </div>
 
-            {/* Location Metadata Details */}
+            {/* Location Area Details (No raw numeric coordinates) */}
             {hasLocation && (
               <div className="pt-2 border-t border-surface-container/80 flex items-center justify-between gap-2">
                 <div className="flex flex-col min-w-0">
                   <span className="text-[10px] font-mono text-on-surface-variant uppercase">
-                    Coordinates
+                    Location Area
                   </span>
-                  <span className="font-mono text-xs text-on-surface font-medium truncate">
-                    {formatCoordinates(report.latitude, report.longitude)}
+                  <span className="text-xs text-on-surface font-semibold truncate">
+                    {locationLabel}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openExternalMap(report.latitude, report.longitude)}
-                  className="px-2.5 py-1 rounded-lg bg-surface-container text-primary text-[11px] font-semibold hover:bg-surface-container-high transition-colors shrink-0 flex items-center gap-1"
-                >
-                  <span className="material-symbols-outlined text-[14px]">
-                    open_in_new
-                  </span>
-                  <span>View location</span>
-                </button>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold flex items-center gap-1 shrink-0">
+                  <span className="material-symbols-outlined text-[14px]">verified</span>
+                  <span>Verified</span>
+                </span>
               </div>
             )}
           </div>
 
-          {/* Action CTAs */}
+          {/* Test Pilot Evaluation Notice */}
+          <div className="w-full rounded-xl p-3 bg-slate-100 border border-slate-300 text-left flex items-start gap-2">
+            <span className="material-symbols-outlined text-[16px] text-slate-900 shrink-0 mt-0.5">
+              info
+            </span>
+            <p className="text-[11px] text-slate-700 leading-snug">
+              <strong className="text-slate-900 font-semibold">Test Pilot:</strong>{" "}
+              Submissions in this test pilot are for evaluation only and are not yet dispatched to municipal authorities.
+            </p>
+          </div>
+
+          {/* Action CTAs: Primary = Return Home (/), Secondary = View Reports (/reports) */}
           <div className="flex flex-col w-full gap-2 pt-2">
             <Link
-              href="/reports"
+              href="/"
               className="w-full h-12 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors flex items-center justify-center gap-2 shadow-sm"
-            >
-              <span className="material-symbols-outlined text-[18px]">
-                assignment
-              </span>
-              <span>View my reports</span>
-            </Link>
-
-            <button
-              onClick={onDone}
-              className="w-full h-12 rounded-xl bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center justify-center gap-2"
             >
               <span className="material-symbols-outlined text-[18px]">
                 home
               </span>
-              <span>Return to Home</span>
-            </button>
+              <span>Return Home</span>
+            </Link>
+
+            <Link
+              href="/reports"
+              className="w-full h-12 rounded-xl bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center justify-center gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                assignment
+              </span>
+              <span>View Reports</span>
+            </Link>
           </div>
         </div>
       </main>

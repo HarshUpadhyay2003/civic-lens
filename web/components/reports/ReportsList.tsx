@@ -5,12 +5,13 @@ import Link from "next/link";
 import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { Report } from "@/types/report";
-import { formatDateAndTime, formatApproximateCoordinates } from "@/lib/format-utils";
+import { formatDateAndTime, getReportDisplayId, getReportLocationLabel } from "@/lib/format-utils";
 import { isTestReport } from "@/lib/gps-test-store";
 import { isMyReport } from "@/lib/user-store";
 import { getStatusConfig } from "@/lib/status-utils";
 import {
   CommunityFilterState,
+  DEFAULT_COMMUNITY_FILTERS,
   getSavedCommunityFilters,
   saveCommunityFilters,
   applyCommunityFilters,
@@ -108,7 +109,7 @@ export function ReportsList({
               </span>
               <span>Community</span>
               <span className="ml-1 px-1.5 py-0.2 rounded-full bg-surface-container text-[10px] font-mono">
-                {reports.length}
+                {communityFiltered.length}
               </span>
             </button>
           </div>
@@ -122,7 +123,9 @@ export function ReportsList({
               <span className="text-xs text-on-surface-variant">
                 {activeTab === "my"
                   ? "Reports submitted from this device"
-                  : "Sanitation observations across your area"}
+                  : activeFilterCount > 0
+                    ? `Showing ${communityFiltered.length} of ${reports.length} community reports`
+                    : `Sanitation observations across your area (${reports.length})`}
               </span>
             </div>
 
@@ -172,15 +175,13 @@ export function ReportsList({
                   <span>Cat: {filters.category}</span>
                 </span>
               )}
+              {filters.sortBy !== DEFAULT_COMMUNITY_FILTERS.sortBy && (
+                <span className="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-medium text-on-surface flex items-center gap-1 capitalize">
+                  <span>Sort: {filters.sortBy}</span>
+                </span>
+              )}
               <button
-                onClick={() => handleApplyFilters({
-                  radiusKm: "all",
-                  periodDays: "all",
-                  category: "all",
-                  status: "all",
-                  sortBy: "newest",
-                  pageSize: 50,
-                })}
+                onClick={() => handleApplyFilters(DEFAULT_COMMUNITY_FILTERS)}
                 className="text-[11px] text-primary font-semibold hover:underline ml-1"
               >
                 Clear
@@ -272,14 +273,7 @@ export function ReportsList({
                 Try expanding your search radius, selecting a longer time period, or clearing your filters.
               </p>
               <button
-                onClick={() => handleApplyFilters({
-                  radiusKm: "all",
-                  periodDays: "all",
-                  category: "all",
-                  status: "all",
-                  sortBy: "newest",
-                  pageSize: 50,
-                })}
+                onClick={() => handleApplyFilters(DEFAULT_COMMUNITY_FILTERS)}
                 className="mt-2 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold shadow-sm hover:bg-primary-container"
               >
                 Reset filters
@@ -339,7 +333,7 @@ export function ReportsList({
 
                       <div className="flex items-center justify-between text-xs text-on-surface-variant pt-1 border-t border-surface-container">
                         <span className="font-mono text-[10px]">
-                          ID: {report.id}
+                          ID: {getReportDisplayId(report)}
                         </span>
                         <div className="flex flex-col items-end text-right font-mono text-[10px] leading-tight text-on-surface-variant">
                           <span>{dateStr}</span>
@@ -359,7 +353,8 @@ export function ReportsList({
               {paginatedCommunityReports.map((report) => {
                 const { dateStr, timeStr } = formatDateAndTime(report.capturedAt);
                 const statusCfg = getStatusConfig(report.status);
-                const approxLoc = formatApproximateCoordinates(report.latitude, report.longitude);
+                const locationLabel = getReportLocationLabel(report);
+                const displayId = getReportDisplayId(report);
 
                 return (
                   <Link
@@ -386,7 +381,7 @@ export function ReportsList({
                             {report.categoryLabel}
                           </span>
                           <span className="text-xs text-on-surface-variant truncate">
-                            {approxLoc}
+                            {locationLabel}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -399,7 +394,7 @@ export function ReportsList({
 
                       <div className="flex items-center justify-between text-xs text-on-surface-variant pt-1 border-t border-surface-container">
                         <span className="font-mono text-[10px]">
-                          Report #{report.id}
+                          Report #{displayId}
                         </span>
                         <div className="flex flex-col items-end text-right font-mono text-[10px] leading-tight text-on-surface-variant">
                           <span>{dateStr}</span>
@@ -434,6 +429,8 @@ export function ReportsList({
         filters={filters}
         onApply={handleApplyFilters}
         totalMatched={communityFiltered.length}
+        reports={reports}
+        userCoords={userCoords}
       />
 
       <BottomNav />

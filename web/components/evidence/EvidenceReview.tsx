@@ -239,20 +239,20 @@ export function EvidenceReview({
                 </span>
               </div>
 
-              <div className="col-span-2 flex flex-col min-w-0 pt-1 border-t border-surface-container/60">
+              <div className="col-span-2 flex flex-col min-w-0 pt-2 border-t border-surface-container/60">
                 <span className="text-[10px] font-mono uppercase text-on-surface-variant font-medium">
-                  Coordinates
+                  Location Area
                 </span>
-                <div className="flex items-center justify-between gap-2 mt-0.5">
-                  <span className="font-mono text-xs text-on-surface font-semibold truncate">
-                    {formatCoordinates(metadata.latitude, metadata.longitude)}
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                <div className="mt-1 p-2.5 rounded-lg bg-surface-container-lowest border border-surface-container text-xs text-on-surface font-semibold leading-snug break-words">
+                  {metadata.nearbyArea || "Verified Neighborhood Area"}
+                </div>
+                {(onRefreshLocation || hasLocation) && (
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
                     {onRefreshLocation && (
                       <button
                         type="button"
                         onClick={onRefreshLocation}
-                        className="px-2.5 py-1 rounded-lg bg-surface-container text-primary text-[11px] font-semibold hover:bg-surface-container-high transition-colors flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-surface-container text-primary text-[11px] font-semibold hover:bg-surface-container-high transition-colors flex items-center gap-1"
                       >
                         <span className="material-symbols-outlined text-[14px]">
                           refresh
@@ -264,7 +264,7 @@ export function EvidenceReview({
                       <button
                         type="button"
                         onClick={() => openExternalMap(metadata.latitude, metadata.longitude)}
-                        className="px-2 py-1 rounded-lg bg-surface-container text-primary text-[11px] font-semibold hover:bg-surface-container-high transition-colors flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-surface-container text-primary text-[11px] font-semibold hover:bg-surface-container-high transition-colors flex items-center gap-1"
                       >
                         <span className="material-symbols-outlined text-[14px]">
                           open_in_new
@@ -273,7 +273,7 @@ export function EvidenceReview({
                       </button>
                     )}
                   </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -294,7 +294,7 @@ export function EvidenceReview({
             </div>
 
             {/* Category Selection Deck (Always visible, explicit choice mandatory) */}
-            <div className="flex flex-col gap-2 pt-1 border-t border-surface-container/60">
+            <div className="flex flex-col gap-2 pt-2 border-t border-surface-container/60">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-on-surface">
                   Select Cleanliness Category <span className="text-error font-bold">*</span>
@@ -312,52 +312,53 @@ export function EvidenceReview({
                       key={cat.id}
                       type="button"
                       onClick={() => setSelectedCat(cat.id)}
-                      className={`text-left p-3 rounded-xl shadow-sm flex items-center justify-between transition-all ${
+                      aria-pressed={isSelected}
+                      className={`text-left p-3 rounded-xl shadow-sm flex items-start gap-3 transition-all ${
                         isSelected
                           ? "bg-primary text-on-primary ring-2 ring-primary ring-offset-2"
                           : "bg-surface-container-lowest text-on-surface hover:bg-surface-container-low border border-surface-container"
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                            isSelected
-                              ? "bg-surface-container-lowest/20 text-on-primary"
-                              : "bg-surface-container text-primary"
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[20px]">
-                            {cat.icon}
-                          </span>
-                        </div>
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-xs font-semibold truncate">
-                            {cat.title}
-                          </span>
-                          <span
-                            className={`text-[11px] truncate ${
-                              isSelected
-                                ? "text-primary-fixed"
-                                : "text-on-surface-variant"
-                            }`}
-                          >
-                            {cat.description}
-                          </span>
-                        </div>
+                      <div
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                          isSelected
+                            ? "bg-surface-container-lowest/20 text-on-primary"
+                            : "bg-surface-container text-primary"
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[20px]">
+                          {cat.icon}
+                        </span>
                       </div>
 
-                      {isSelected ? (
-                        <div className="flex items-center gap-1.5 shrink-0 pl-2">
-                          <span className="font-mono text-[9px] uppercase tracking-wider bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full font-semibold">
-                            Selected
+                      <div className="flex flex-col min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold leading-snug">
+                            {cat.title}
                           </span>
-                          <span className="material-symbols-outlined text-[18px]">
-                            check
-                          </span>
+                          {isSelected ? (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="font-mono text-[9px] uppercase tracking-wider bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full font-semibold">
+                                Selected
+                              </span>
+                              <span className="material-symbols-outlined text-[16px]">
+                                check
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="w-5 h-5 rounded-full border border-outline shrink-0"></div>
+                          )}
                         </div>
-                      ) : (
-                        <div className="w-5 h-5 rounded-full border border-outline shrink-0"></div>
-                      )}
+                        <span
+                          className={`text-[11px] leading-snug break-words mt-1 ${
+                            isSelected
+                              ? "text-primary-fixed"
+                              : "text-on-surface-variant"
+                          }`}
+                        >
+                          {cat.description}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}

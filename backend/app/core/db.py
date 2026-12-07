@@ -1,47 +1,67 @@
-import os
-import psycopg
-from psycopg.rows import dict_row
+import logging
+from typing import Generator, Any, Dict
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker, Session, DeclarativeBase
+from app.core.config import get_settings
 
-DEFAULT_DATABASE_URL = "postgresql://civiclens:civiclens_dev_password@localhost:5432/civiclens"
+logger = logging.getLogger(__name__)
 
-def get_db_url() -> str:
-    return os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+settings = get_settings()
 
-def get_connection():
-    """Returns a direct psycopg connection with dict_row factory."""
-    return psycopg.connect(get_db_url(), row_factory=dict_row)
+# SQLAlchemy 2.x Engine with connection pooling and fast connect timeout for offline health checks
+engine = create_engine(
+    settings.sqlalchemy_database_url,
+    pool_pre_ping=True,
+    pool_size=10,
+    max_overflow=20,
+    future=True,
+    connect_args={"connect_timeout": 3},
+)
 
-def init_db():
-    """Initializes PostGIS extension, reports table, spatial index, and secondary indexes."""
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute("""
-                CREATE EXTENSION IF NOT EXISTS postgis;
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+    expire_on_commit=False,
+    future=True,
+)
 
-                CREATE TABLE IF NOT EXISTS reports (
-                    id VARCHAR(64) PRIMARY KEY,
-                    category VARCHAR(64) NOT NULL,
-                    category_label VARCHAR(128) NOT NULL,
-                    status VARCHAR(32) NOT NULL DEFAULT 'REPORTED',
-                    user_confirmed BOOLEAN NOT NULL DEFAULT TRUE,
-                    grouped_count INT NOT NULL DEFAULT 1,
-                    latitude DOUBLE PRECISION,
-                    longitude DOUBLE PRECISION,
-                    location GEOGRAPHY(POINT, 4326),
-                    gps_accuracy_meters DOUBLE PRECISION,
-                    location_source VARCHAR(64) NOT NULL DEFAULT 'device_geolocation',
-                    location_status VARCHAR(64) NOT NULL DEFAULT 'SUCCESS',
-                    position_timestamp TIMESTAMPTZ,
-                    captured_at TIMESTAMPTZ NOT NULL,
-                    submitted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    image TEXT NOT NULL,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-                );
 
-                CREATE INDEX IF NOT EXISTS idx_reports_location ON reports USING GIST (location);
-                CREATE INDEX IF NOT EXISTS idx_reports_submitted_at ON reports (submitted_at DESC);
-                CREATE INDEX IF NOT EXISTS idx_reports_category ON reports (category);
-                CREATE INDEX IF NOT EXISTS idx_reports_status ON reports (status);
-            """)
-            conn.commit()
+class Base(DeclarativeBase):
+    """Base declarative class for all SQLAlchemy 2.x models."""
+    pass
+
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency yielding an isolated SQLAlchemy database session."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def check_db_and_postgis() -> Dict[str, Any]:
+    """
+    Verifies database connectivity and PostGIS extension presence.
+    Returns status dictionary for health check endpoints.
+    """
+    try:
+        with engine.connect() as conn:
+            # 1. Basic query check
+            conn.execute(text("SELECT 1;"))
+
+            # 2. PostGIS version check
+            result = conn.execute(text("SELECT PostGIS_Version();")).scalar()
+            return {
+                "connected": True,
+                "postgis_available": bool(result),
+                "postgis_version": str(result) if result else None,
+            }
+    except Exception as exc:
+        logger.warning("Database or PostGIS health check failed: %s", exc)
+        return {
+            "connected": False,
+            "postgis_available": False,
+            "error": str(exc),
+        }

@@ -101,6 +101,61 @@ export function openExternalMap(lat: number | null | undefined, lng: number | nu
 }
 
 /**
+ * Resolves a human-readable nearby place/locality label using Google Maps Geocoder if loaded,
+ * prioritizing sublocality, neighborhood, or landmark without street door numbers.
+ * Falls back to "Verified Neighborhood Area" (never numeric coordinates).
+ */
+export async function resolveGeneralizedLocationLabel(
+  lat: number | null | undefined,
+  lng: number | null | undefined
+): Promise<string> {
+  if (lat == null || lng == null) return "Verified Neighborhood Area";
+  if (typeof window === "undefined") return "Verified Neighborhood Area";
+
+  const gMaps = (window as unknown as { google?: { maps?: { Geocoder?: new () => any } } }).google?.maps;
+  if (!gMaps?.Geocoder) {
+    return "Verified Neighborhood Area";
+  }
+
+  try {
+    const geocoder = new gMaps.Geocoder();
+    const response = await geocoder.geocode({ location: { lat, lng } });
+    if (response?.results && response.results.length > 0) {
+      // Find component with sublocality, neighborhood, or locality
+      for (const res of response.results) {
+        const types: string[] = res.types || [];
+        if (
+          types.includes("sublocality") ||
+          types.includes("sublocality_level_1") ||
+          types.includes("neighborhood") ||
+          types.includes("point_of_interest")
+        ) {
+          // Strip street numbers like "123, " from beginning of formatted address
+          const cleaned = (res.formatted_address || "").replace(/^\d+,\s*/, "").replace(/^[^,]+,\s*(?=.*,)/, "");
+          return cleaned.startsWith("Near ") ? cleaned : `Near ${cleaned}`;
+        }
+      }
+      const first = response.results[0];
+      const components: Array<{ types: string[]; long_name: string }> = first.address_components || [];
+      const sublocality = components.find((c) =>
+        c.types.includes("sublocality") || c.types.includes("sublocality_level_1") || c.types.includes("neighborhood")
+      );
+      const locality = components.find((c) => c.types.includes("locality"));
+      if (sublocality && locality && sublocality.long_name !== locality.long_name) {
+        return `Near ${sublocality.long_name}, ${locality.long_name}`;
+      }
+      if (sublocality) return `Near ${sublocality.long_name}`;
+      if (locality) return `${locality.long_name} Local Area`;
+      return "Verified Neighborhood Area";
+    }
+  } catch {
+    // If geocoder fails or quota exceeded, cleanly fall back
+  }
+
+  return "Verified Neighborhood Area";
+}
+
+/**
  * Validates that latitude and longitude form a valid WGS84 coordinate pair.
  */
 export function isValidCoordinatePair(lat: unknown, lng: unknown): boolean {

@@ -1,11 +1,11 @@
 /**
  * Shared community filters interface for CivicLens Clean Community Reports and Map.
- * 
- * Initial defaults:
- * - Radius: 2 km
- * - Period: last 30 days
+ *
+ * Initial defaults (unfiltered so Community badge & visible list match):
+ * - Radius: all
+ * - Period: all history
  * - Page size: 50
- * - Sorting: nearest first
+ * - Sorting: newest first
  * - Category: all
  * - Status: all
  */
@@ -26,18 +26,19 @@ export interface CommunityFilterState {
   status: StandardReportStatus | "all";
   sortBy: FilterSort;
   pageSize: number;
+  searchQuery?: string;
 }
 
 export const DEFAULT_COMMUNITY_FILTERS: CommunityFilterState = {
-  radiusKm: 2,
-  periodDays: 30,
+  radiusKm: "all",
+  periodDays: "all",
   category: "all",
   status: "all",
-  sortBy: "nearest",
+  sortBy: "newest",
   pageSize: 50,
 };
 
-const FILTER_STORAGE_KEY = "civiclens_community_filters_v0";
+const FILTER_STORAGE_KEY = "civiclens_community_filters_v1";
 
 /**
  * Loads preserved filters from localStorage across Map and Reports navigation.
@@ -89,9 +90,14 @@ export function applyCommunityFilters(
   if (filters.sortBy !== DEFAULT_COMMUNITY_FILTERS.sortBy) count++;
 
   const filtered = reports.filter((report) => {
-    // 1. Category filter
-    if (filters.category !== "all" && report.category !== filters.category) {
-      return false;
+    // 1. Category filter (match slug or label consistently)
+    if (filters.category !== "all") {
+      const target = filters.category.toLowerCase();
+      const catSlug = (report.category || "").toLowerCase();
+      const catLabel = (report.categoryLabel || "").toLowerCase();
+      if (catSlug !== target && catLabel !== target) {
+        return false;
+      }
     }
 
     // 2. Status filter
@@ -137,6 +143,23 @@ export function applyCommunityFilters(
         report.longitude
       );
       if (distMeters > filters.radiusKm * 1000) {
+        return false;
+      }
+    }
+
+    // 5. Search query filter (matches referenceCode CLN-XXXXXX, report ID, category, or nearbyArea)
+    if (filters.searchQuery && filters.searchQuery.trim()) {
+      const q = filters.searchQuery.trim().toLowerCase();
+      const idMatch = report.id.toLowerCase().includes(q);
+      const refMatch = report.referenceCode ? report.referenceCode.toLowerCase().includes(q) : false;
+      const catMatch =
+        (report.categoryLabel && report.categoryLabel.toLowerCase().includes(q)) ||
+        (report.category && report.category.toLowerCase().includes(q));
+      const areaMatch =
+        (report.nearbyArea && report.nearbyArea.toLowerCase().includes(q)) ||
+        (report.generalizedLocationLabel && report.generalizedLocationLabel.toLowerCase().includes(q));
+
+      if (!idMatch && !refMatch && !catMatch && !areaMatch) {
         return false;
       }
     }

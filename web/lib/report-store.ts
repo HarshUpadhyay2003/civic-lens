@@ -4,6 +4,7 @@ import { saveImageToIDB, getImageFromIDB } from "./image-store";
 import { getActiveNetworkMode, recordBenchmarkEntry, BenchmarkReportEntry } from "./benchmark-session";
 import { ReportSubmissionError } from "./errors";
 import { recordTestReportId } from "./gps-test-store";
+import { ApiAdapter, SubmitReportResult } from "./api-adapter";
 
 const STORAGE_KEY = "civiclens_reports_v0";
 
@@ -53,66 +54,43 @@ export async function getStoredReportsWithImages(): Promise<Report[]> {
 
   inFlightGetReportsPromise = (async () => {
     try {
-      const res = await fetch(getApiUrl("/api/reports"), {
-        headers: {
-          Accept: "application/json",
-          "ngrok-skip-browser-warning": "69420",
-        },
-        cache: "no-store",
-      });
+      const dbReports: Report[] = await ApiAdapter.fetchReports();
 
-      if (res.ok) {
-        const contentType = res.headers.get("content-type") || "";
-        if (!contentType.includes("application/json") && !contentType.includes("text/json")) {
-          throw new Error("Server returned non-JSON response (likely HTML interstitial page).");
-        }
+      // Hydrate images safely across devices
+      const resolved = await Promise.all(
+        dbReports.map(async (report) => {
+          if (typeof window !== "undefined") {
+            const imageId = report.image && report.image.startsWith("idb:")
+              ? report.image.replace("idb:", "")
+              : report.id;
 
-        const dbReports: Report[] = await res.json();
+            const localDataUrl = await getImageFromIDB(imageId);
+            if (localDataUrl) {
+              return { ...report, image: localDataUrl };
+            }
 
-        // Hydrate images safely across devices
-        const resolved = await Promise.all(
-          dbReports.map(async (report) => {
-            if (typeof window !== "undefined") {
-              const imageId = report.image && report.image.startsWith("idb:")
-                ? report.image.replace("idb:", "")
-                : report.id;
+            // If report.image is a valid data URL from server, cache it locally
+            if (report.image && report.image.startsWith("data:")) {
+              saveImageToIDB(report.id, report.image).catch(() => {});
+              return report;
+            }
 
-              const localDataUrl = await getImageFromIDB(imageId);
-              if (localDataUrl) {
-                return { ...report, image: localDataUrl };
-              }
-
-              // If report.image is a valid data URL from server, cache it locally
-              if (report.image && report.image.startsWith("data:")) {
-                saveImageToIDB(report.id, report.image).catch(() => {});
-                return report;
-              }
-
-              // If report image reference isn't in local IDB, fetch single report image on demand
-              if (report.image && (report.image.startsWith("idb:") || report.image.length < 100)) {
-                try {
-                  const singleRes = await fetch(getApiUrl(`/api/reports/${report.id}`), {
-                    headers: {
-                      Accept: "application/json",
-                      "ngrok-skip-browser-warning": "69420",
-                    },
-                    cache: "no-store",
-                  });
-                  if (singleRes.ok) {
-                    const singleReport: Report = await singleRes.json();
-                    if (singleReport.image && singleReport.image.startsWith("data:")) {
-                      saveImageToIDB(report.id, singleReport.image).catch(() => {});
-                      return { ...report, image: singleReport.image };
-                    }
-                  }
-                } catch {
-                  // Fallback
+            // If report image reference isn't in local IDB, fetch single report image on demand
+            if (report.image && (report.image.startsWith("idb:") || report.image.length < 100)) {
+              try {
+                const singleReport = await ApiAdapter.fetchReportById(report.id);
+                if (singleReport && singleReport.image && singleReport.image.startsWith("data:")) {
+                  saveImageToIDB(report.id, singleReport.image).catch(() => {});
+                  return { ...report, image: singleReport.image };
                 }
+              } catch {
+                // Fallback
               }
             }
-            return report;
-          })
-        );
+          }
+          return report;
+        })
+      );
 
         // Always synchronize metadata in localStorage with authoritative DB response (including empty array)
         if (typeof window !== "undefined") {
@@ -127,18 +105,9 @@ export async function getStoredReportsWithImages(): Promise<Report[]> {
           }
         }
 
-        return resolved;
-      }
+      return resolved;
     } catch (e) {
-      if (typeof window === "undefined") {
-        try {
-          const { getAllReportsFromDb } = await import("./db/reports");
-          return await getAllReportsFromDb();
-        } catch {
-          // Fall through to local cache
-        }
-      }
-      console.warn("Failed to fetch reports from PostgreSQL API, falling back to local storage cache:", e);
+      console.warn("Failed to fetch reports from API, falling back to local storage cache:", e);
     }
 
     // Fallback to local cache if server is unreachable
@@ -192,25 +161,26 @@ export async function saveStoredReport(newReport: Report): Promise<Report> {
   const jsonBody = JSON.stringify(newReport);
   const payloadSizeKb = Math.round((jsonBody.length / 1024) * 100) / 100;
 
-  // 3. Persist to authoritative PostgreSQL database
+  // 3. Persist to authoritative backend via ApiAdapter
   const t_fetch_start = performance.now();
-  let res: Response;
+  let submitResult: SubmitReportResult;
   try {
-    res = await fetch(getApiUrl("/api/reports"), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "ngrok-skip-browser-warning": "69420",
-      },
-      body: jsonBody,
-    });
+    submitResult = await ApiAdapter.submitReport(newReport);
   } catch (fetchErr: unknown) {
     const t_fetch_end = performance.now();
     console.warn(
-      `[saveStoredReport] Network-level fetch failed after ${Math.round(t_fetch_end - t_fetch_start)}ms:`,
+      `[saveStoredReport] Submission failed after ${Math.round(t_fetch_end - t_fetch_start)}ms:`,
       fetchErr
     );
+
+    const errWithStatus = fetchErr as { status?: number; message?: string };
+    if (errWithStatus && errWithStatus.status) {
+      throw new ReportSubmissionError(
+        `Submission failed (${errWithStatus.status}) — ${errWithStatus.message || "Server error"}. Please try again.`,
+        "HTTP_ERROR",
+        errWithStatus.status
+      );
+    }
 
     throw new ReportSubmissionError(
       "Submission failed — your report was not submitted. Check your internet connection and try again.",
@@ -221,20 +191,8 @@ export async function saveStoredReport(newReport: Report): Promise<Report> {
   const t_fetch_end = performance.now();
   const clientResponseReceivedTimestamp = new Date().toISOString();
 
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    const serverErrMsg = errData.error || `Server database submission failed with status ${res.status}`;
-    console.warn(`[saveStoredReport] HTTP ${res.status} error response from server:`, serverErrMsg);
-
-    throw new ReportSubmissionError(
-      `Submission failed (${res.status}) — ${serverErrMsg}. Please try again.`,
-      "HTTP_ERROR",
-      res.status
-    );
-  }
-
-  const resData = await res.json();
-  const serverDiag = resData._serverDiagnostic || {};
+  const resData: any = submitResult.report;
+  const serverDiag: any = submitResult.serverDiagnostic || {};
 
   // Timing Calculations (Monotonic client clock: performance.now())
   const totalRoundTripMs = t_fetch_end - t_fetch_start;
@@ -403,19 +361,13 @@ export async function saveStoredReport(newReport: Report): Promise<Report> {
 }
 
 /**
- * Retrieves a single report by ID from authoritative PostgreSQL database API.
+ * Retrieves a single report by ID from authoritative database API via ApiAdapter.
  */
 export async function getReportByIdWithImage(id: string): Promise<Report | null> {
   try {
-    const res = await fetch(getApiUrl(`/api/reports/${id}`), {
-      headers: {
-        Accept: "application/json",
-        "ngrok-skip-browser-warning": "69420",
-      },
-      cache: "no-store",
-    });
+    const report = await ApiAdapter.fetchReportById(id);
 
-    if (res.status === 404) {
+    if (!report) {
       // The server authoritatively confirmed this report does not exist.
       // Purge it from local cache if present, and do not resurrect it.
       if (typeof window !== "undefined") {
@@ -432,29 +384,25 @@ export async function getReportByIdWithImage(id: string): Promise<Report | null>
       return null;
     }
 
-    if (res.ok) {
-      const report: Report = await res.json();
-
-      if (
-        typeof window !== "undefined" &&
-        report.image &&
-        (report.image.startsWith("idb:") || report.image.length < 100)
-      ) {
-        const imageId = report.image.replace("idb:", "") || report.id;
-        const realDataUrl = await getImageFromIDB(imageId);
-        if (realDataUrl) {
-          return { ...report, image: realDataUrl };
-        }
+    if (
+      typeof window !== "undefined" &&
+      report.image &&
+      (report.image.startsWith("idb:") || report.image.length < 100)
+    ) {
+      const imageId = report.image.replace("idb:", "") || report.id;
+      const realDataUrl = await getImageFromIDB(imageId);
+      if (realDataUrl) {
+        return { ...report, image: realDataUrl };
       }
-      return report;
     }
+    return report;
   } catch (e) {
     console.warn(`Failed to fetch report ${id} from API, checking local storage cache:`, e);
   }
 
   // Fallback to local storage cache ONLY when network request failed completely (offline)
   const reports = getStoredReports();
-  const report = reports.find((r) => r.id === id);
+  const report = reports.find((r) => r.id === id || r.referenceCode === id);
   if (!report) return null;
 
   if (typeof window !== "undefined" && report.image && (report.image.startsWith("idb:") || report.image.length < 100)) {

@@ -10,6 +10,7 @@ import { CanonicalLocationSnapshot, EvidenceMetadata, Report, ReportCategory } f
 import { ReportSubmissionError } from "@/lib/errors";
 import { isGpsTestModeEnabled, recordGpsTestObservation, PhysicalPointLabel } from "@/lib/gps-test-store";
 import { recordMyReportId } from "@/lib/user-store";
+import { resolveGeneralizedLocationLabel } from "@/lib/map-utils";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { validateLocationReadiness } from "@/lib/map-utils";
 
@@ -110,9 +111,16 @@ export default function ReportPage() {
     const isTestAtCapture = evidenceMetadata.isTestData ?? isTestAtSubmission;
     const isTest = isTestAtCapture || isTestAtSubmission;
 
+    const nearbyArea = await resolveGeneralizedLocationLabel(
+      evidenceMetadata.latitude,
+      evidenceMetadata.longitude
+    );
+
     const newReport: Report = {
       id: reportId,
       image: capturedImage,
+      nearbyArea,
+      generalizedLocationLabel: nearbyArea,
       latitude: evidenceMetadata.latitude,
       longitude: evidenceMetadata.longitude,
       gpsAccuracyMeters: evidenceMetadata.gpsAccuracyMeters,
@@ -279,7 +287,7 @@ export default function ReportPage() {
     return (
       <ReportConfirmation
         report={submittedReport}
-        onDone={() => router.push("/reports")}
+        onDone={() => router.push("/")}
       />
     );
   }

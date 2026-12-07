@@ -1,7 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import {
+  PrivacyConsentModal,
+  getStoredConsent,
+} from "../PrivacyConsentModal";
 
 interface HeaderProps {
   title?: string;
@@ -19,6 +23,18 @@ export function Header({
   fallbackHref = "/",
 }: HeaderProps) {
   const router = useRouter();
+  const [isConsentOpen, setIsConsentOpen] = useState(false);
+  const [hasAcceptedConsent, setHasAcceptedConsent] = useState(true);
+
+  useEffect(() => {
+    const existing = getStoredConsent();
+    if (!existing) {
+      setHasAcceptedConsent(false);
+      setIsConsentOpen(true);
+    } else {
+      setHasAcceptedConsent(true);
+    }
+  }, []);
 
   const handleBackClick = () => {
     if (onBack) {
@@ -72,14 +88,33 @@ export function Header({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-on-primary text-[18px]">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white border border-slate-800 font-mono text-[9px] font-bold tracking-wider uppercase whitespace-nowrap shadow-xs">
+            TEST PILOT
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsConsentOpen(true)}
+            aria-label="Privacy notice and guest profile"
+            title="Privacy & Reporting Guide"
+            className="w-8 h-8 rounded-full bg-primary hover:bg-primary-container text-on-primary flex items-center justify-center shrink-0 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          >
+            <span className="material-symbols-outlined text-[18px]">
               person
             </span>
-          </div>
+          </button>
         </div>
       </div>
+
+      <PrivacyConsentModal
+        isOpen={isConsentOpen}
+        canDismiss={hasAcceptedConsent}
+        onClose={() => setIsConsentOpen(false)}
+        onAccept={() => {
+          setHasAcceptedConsent(true);
+          setIsConsentOpen(false);
+        }}
+      />
     </header>
   );
 }

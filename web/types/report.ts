@@ -41,6 +41,8 @@ export interface EvidenceMetadata {
   gpsAccuracyMeters: number | null;
   locationSource: 'device_geolocation' | 'exif' | 'manual_pin';
   locationStatus: GeolocationStatus;
+  nearbyArea?: string;
+  generalizedLocationLabel?: string;
   imageOptimization?: ImageOptimizationDiagnostics;
   acquisitionStartTime?: string | null;
   acquisitionEndTime?: string | null;
@@ -60,6 +62,9 @@ export interface EvidenceMetadata {
 
 export interface Report {
   id: string;
+  referenceCode?: string;
+  nearbyArea?: string;
+  generalizedLocationLabel?: string;
   image: string;
   latitude: number | null;
   longitude: number | null;
@@ -74,6 +79,8 @@ export interface Report {
   userConfirmed: boolean;
   status: ReportStatus;
   groupedCount?: number;
+  consentNoticeVersion?: string;
+  consentAcceptedAt?: string | null;
   isTestData?: boolean;
   locationSnapshot?: CanonicalLocationSnapshot | null;
   isExplicitlyRefreshed?: boolean;

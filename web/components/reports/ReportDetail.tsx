@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Header } from "../navigation/Header";
 import { BottomNav } from "../navigation/BottomNav";
 import { Report } from "@/types/report";
-import { formatDateAndTime, formatApproximateCoordinates } from "@/lib/format-utils";
+import { formatDateAndTime, getReportLocationLabel, getReportDisplayId } from "@/lib/format-utils";
 import { isTestReport } from "@/lib/gps-test-store";
 import { getStatusConfig } from "@/lib/status-utils";
 
@@ -19,13 +19,14 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
   const capturedTiming = formatDateAndTime(report.capturedAt);
   const submittedTiming = formatDateAndTime(report.submittedAt);
   const statusCfg = getStatusConfig(report.status);
-  const approxLocation = formatApproximateCoordinates(report.latitude, report.longitude);
+  const locationLabel = getReportLocationLabel(report);
+  const displayId = getReportDisplayId(report);
 
   return (
     <div className="flex flex-col min-h-screen bg-surface">
       <Header
         title="Report Details"
-        subtitle={`ID: ${report.id}`}
+        subtitle={`Ref: ${displayId}`}
         showBack
         onBack={onBack}
         fallbackHref="/reports"
@@ -36,7 +37,7 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
           {/* Header Status & Identity Row */}
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs text-on-surface-variant font-semibold">
-              Report #{report.id}
+              Report #{displayId}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               {isTestReport(report) && (
@@ -113,7 +114,7 @@ export function ReportDetail({ report, onBack }: ReportDetailProps) {
                   Approximate Neighborhood Area
                 </span>
                 <span className="text-sm font-semibold text-on-surface mt-0.5">
-                  {approxLocation}
+                  {locationLabel}
                 </span>
               </div>
               <p className="text-[11px] text-on-surface-variant leading-relaxed pt-1 border-t border-surface-container/60">

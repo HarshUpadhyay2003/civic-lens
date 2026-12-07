@@ -33,7 +33,6 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
   const [locationSnapshot, setLocationSnapshot] = useState<CanonicalLocationSnapshot | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
-  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   // Clean up Object URL on unmount or retake to prevent memory leaks
   useEffect(() => {
@@ -83,7 +82,7 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
       setErrorMessage(
         e instanceof Error
           ? e.message
-          : "Image processing failed. Try choosing from gallery."
+          : "Image processing failed. Please try capturing again."
       );
     } finally {
       setIsOptimizing(false);
@@ -91,13 +90,6 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
   };
 
   const handleCameraChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processFile(file);
-    }
-  };
-
-  const handleGalleryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       processFile(file);
@@ -112,17 +104,6 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
     }
     if (cameraInputRef.current) {
       cameraInputRef.current.click();
-    }
-  };
-
-  const triggerGallery = () => {
-    setErrorMessage(null);
-    if (isGpsTestModeEnabled() && !getSelectedMovementCondition()) {
-      setErrorMessage("Movement Condition (Stationary or Walking) is required before capturing test evidence.");
-      return;
-    }
-    if (galleryInputRef.current) {
-      galleryInputRef.current.click();
     }
   };
 
@@ -200,7 +181,6 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
     setDiagnostics(null);
     setErrorMessage(null);
     if (cameraInputRef.current) cameraInputRef.current.value = "";
-    if (galleryInputRef.current) galleryInputRef.current.value = "";
   };
 
   const isPhotoCaptured = !!selectedImage;
@@ -228,15 +208,6 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
           capture="environment"
           ref={cameraInputRef}
           onChange={handleCameraChange}
-          className="hidden"
-        />
-
-        {/* Hidden Gallery Input Fallback */}
-        <input
-          type="file"
-          accept="image/*"
-          ref={galleryInputRef}
-          onChange={handleGalleryChange}
           className="hidden"
         />
 
@@ -377,10 +348,10 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
             <div className="p-2.5 rounded-xl bg-error-container text-on-error-container flex items-center justify-between text-xs gap-2">
               <span className="text-[11px] truncate">{errorMessage}</span>
               <button
-                onClick={triggerGallery}
+                onClick={triggerCamera}
                 className="px-2 py-0.5 rounded-lg bg-error text-on-error font-semibold text-[10px] shrink-0"
               >
-                Choose Photo
+                Retry Camera
               </button>
             </div>
           )}
@@ -409,21 +380,8 @@ export function CameraCapture({ onCapture, onCancel, geo }: CameraCaptureProps) 
                 </button>
               </div>
             ) : (
-              /* Compact Horizontal Controls: Gallery LEFT of Shutter */
+              /* Centered Live Camera Shutter */
               <div className="relative flex items-center justify-center w-full max-w-xs my-1">
-                <button
-                  aria-label="Upload photo from gallery"
-                  onClick={triggerGallery}
-                  className="absolute left-6 flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-on-surface active:scale-95 transition-all"
-                >
-                  <div className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center shadow-sm">
-                    <span className="material-symbols-outlined text-[20px]">
-                      photo_library
-                    </span>
-                  </div>
-                  <span className="text-[9px] font-medium">Gallery</span>
-                </button>
-
                 <button
                   aria-label="Open Camera"
                   onClick={triggerCamera}

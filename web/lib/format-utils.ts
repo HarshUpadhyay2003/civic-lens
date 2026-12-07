@@ -1,15 +1,62 @@
+import { Report } from "@/types/report";
+
 /**
- * Formats coordinates into an approximate neighborhood representation
- * suitable for public/community display without exposing high-precision tracking (>= 1km / ~0.01 deg).
+ * Returns the short display reference code (e.g. CLN-XXXXXX) for citizen UI display.
+ * Falls back to a short REP-XXXXXX prefix only for legacy local records lacking referenceCode.
+ */
+export function getReportDisplayId(report?: Partial<Report> | null | string): string {
+  if (!report) return "";
+  if (typeof report === "string") {
+    if (report.startsWith("CLN-")) return report;
+    if (report.startsWith("REP-")) {
+      const core = report.slice(4).replace(/-/g, "").slice(0, 6).toUpperCase();
+      return `REP-${core}`;
+    }
+    return report.slice(0, 10).toUpperCase();
+  }
+  if (report.referenceCode && report.referenceCode.trim()) {
+    return report.referenceCode.trim();
+  }
+  if (report.id) {
+    if (report.id.startsWith("CLN-")) return report.id;
+    if (report.id.startsWith("REP-")) {
+      const core = report.id.slice(4).replace(/-/g, "").slice(0, 6).toUpperCase();
+      return `REP-${core}`;
+    }
+    return report.id.slice(0, 10).toUpperCase();
+  }
+  return "";
+}
+
+/**
+ * Resolves a human-readable neighborhood/locality label for citizen UI.
+ * Never outputs raw numeric coordinates.
+ */
+export function getReportLocationLabel(report?: Partial<Report> | null): string {
+  if (!report) return "Location unavailable";
+  if (report.nearbyArea && report.nearbyArea.trim()) return report.nearbyArea.trim();
+  if (report.generalizedLocationLabel && report.generalizedLocationLabel.trim()) {
+    return report.generalizedLocationLabel.trim();
+  }
+  if (report.localityName && report.localityName.trim()) return report.localityName.trim();
+  if (report.latitude != null && report.longitude != null) {
+    return "Verified Neighborhood Area";
+  }
+  return "Location unavailable";
+}
+
+/**
+ * Formats coordinates into a privacy-preserving neighborhood representation.
+ * Always displays a human-readable locality label, never numeric coordinates.
  */
 export function formatApproximateCoordinates(
   lat: number | null | undefined,
-  lng: number | null | undefined
+  lng: number | null | undefined,
+  nearbyArea?: string | null
 ): string {
-  if (lat == null || lng == null) return "Approx. area pending";
-  const latDir = lat >= 0 ? "N" : "S";
-  const lngDir = lng >= 0 ? "E" : "W";
-  return `~${Math.abs(lat).toFixed(2)}° ${latDir}, ${Math.abs(lng).toFixed(2)}° ${lngDir} (approx.)`;
+  if (nearbyArea && nearbyArea.trim()) return nearbyArea.trim();
+  if (lat == null || lng == null) return "Location unavailable";
+  return "Verified Neighborhood Area";
 }
 
 export function formatTimestamp(isoString: string | null | undefined): string {
